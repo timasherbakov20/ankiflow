@@ -1,0 +1,1142 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>AnkiFlow — Интервальное повторение</title>
+
+  <!-- iOS / PWA Meta Tags -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="AnkiFlow" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%2318181b'/%3E%3Crect x='42' y='52' width='80' height='92' rx='14' fill='%233f3f46' transform='rotate(-8 82 98)'/%3E%3Crect x='54' y='40' width='80' height='92' rx='14' fill='%236366f1'/%3E%3Cpath d='M76 86l12 12 24-24' stroke='%23ffffff' stroke-width='9' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
+
+  <!-- Встроенный manifest.json через data URI -->
+  <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22AnkiFlow%20%E2%80%94%20%D0%98%D0%BD%D1%82%D0%B5%D1%80%D0%B2%D0%B0%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5%20%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D0%B5%D0%BD%D0%B8%D0%B5%22%2C%22short_name%22%3A%22AnkiFlow%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%2309090b%22%2C%22theme_color%22%3A%22%236366f1%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22data%3Aimage%2Fsvg%2Bxml%2C%253Csvg%2520xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%2520viewBox%3D'0%25200%2520192%2520192'%253E%253Crect%2520width%3D'192'%2520height%3D'192'%2520rx%3D'44'%2520fill%3D'%25236366f1'%2F%253E%253Cpath%2520d%3D'M58%252096l26%252026%252050-50'%2520stroke%3D'%2523fff'%2520stroke-width%3D'16'%2520stroke-linecap%3D'round'%2520stroke-linejoin%3D'round'%2520fill%3D'none'%2F%253E%253C%2Fsvg%3E%22%2C%22sizes%22%3A%22192x192%22%2C%22type%22%3A%22image%2Fsvg%2Bxml%22%7D%5D%7D" />
+
+  <!-- Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'] },
+          colors: {
+            accent: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Библиотеки для импорта .apkg (Anki Deck Package) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.min.js"></script>
+
+  <style>
+    html, body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .safe-top { padding-top: env(safe-area-inset-top); }
+    .safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+    .perspective { perspective: 1200px; }
+    .flip-card-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      transform-style: preserve-3d;
+    }
+    .flip-card-inner.is-flipped { transform: rotateY(180deg); }
+    .flip-face {
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+    .flip-face-back { transform: rotateY(180deg); }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in { animation: fadeIn 0.22s ease-out forwards; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(161, 161, 170, 0.35); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(161, 161, 170, 0.55); }
+    .md-content code {
+      padding: 0.15em 0.4em;
+      border-radius: 0.375rem;
+      font-size: 0.88em;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: rgba(99, 102, 241, 0.12);
+      color: #4f46e5;
+    }
+    .dark .md-content code {
+      background: rgba(99, 102, 241, 0.2);
+      color: #a5b4fc;
+    }
+  </style>
+</head>
+<body class="bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 min-h-screen flex flex-col transition-colors duration-200 selection:bg-indigo-500/20">
+
+  <!-- ==================== ВЕРХНЯЯ ПАНЕЛЬ ==================== -->
+  <header class="sticky top-0 z-30 safe-top bg-white/80 dark:bg-zinc-950/80 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800/80">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
+      <button onclick="goHome()" class="flex items-center gap-2.5 group focus:outline-none">
+        <div class="w-8 h-8 rounded-xl bg-indigo-500 text-white flex items-center justify-center shadow-sm shadow-indigo-500/30 group-hover:scale-105 transition-transform">
+          <i data-lucide="layers" class="w-4 h-4"></i>
+        </div>
+        <span class="font-semibold tracking-tight text-base hidden sm:inline">AnkiFlow</span>
+      </button>
+
+      <div class="flex items-center bg-zinc-100 dark:bg-zinc-900 p-1 rounded-xl border border-zinc-200/80 dark:border-zinc-800">
+        <button id="mode-btn-study" onclick="switchMode('study')" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-all">
+          <i data-lucide="graduation-cap" class="w-4 h-4"></i>
+          <span>Учить</span>
+        </button>
+        <button id="mode-btn-editor" onclick="switchMode('editor')" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-all">
+          <i data-lucide="layout-list" class="w-4 h-4"></i>
+          <span>Редактор</span>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button onclick="openSettingsModal()" id="sync-status-btn" title="Статус синхронизации и настройки GitHub"
+          class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-colors bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+          <span id="sync-dot" class="w-2 h-2 rounded-full bg-zinc-400"></span>
+          <span id="sync-label" class="hidden md:inline">Не настроено</span>
+        </button>
+
+        <button onclick="toggleTheme()" title="Переключить тему"
+          class="p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors">
+          <i data-lucide="moon" class="w-4 h-4 dark:hidden"></i>
+          <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+        </button>
+
+        <button onclick="openSettingsModal()" title="Настройки GitHub"
+          class="p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="app-root" class="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 safe-bottom"></main>
+  <div id="toast-container" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-[92vw] max-w-sm pointer-events-none"></div>
+
+  <!-- МОДАЛЬНОЕ ОКНО: НАСТРОЙКИ GITHUB -->
+  <div id="settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+    <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-fade-in">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
+        <div class="flex items-center gap-2">
+          <i data-lucide="github" class="w-5 h-5"></i>
+          <h2 class="font-semibold text-base">Синхронизация с GitHub</h2>
+        </div>
+        <button onclick="closeSettingsModal()" class="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div id="modal-sync-banner" class="text-xs px-3 py-2.5 rounded-xl border bg-zinc-50 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700/80 text-zinc-600 dark:text-zinc-300"></div>
+        <div>
+          <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Personal Access Token (repo / contents: R&W)</label>
+          <input id="gh-token" type="password" placeholder="github_pat_... или ghp_..."
+            class="w-full px-3 py-2 rounded-xl text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Владелец (username)</label>
+            <input id="gh-owner" type="text" placeholder="octocat"
+              class="w-full px-3 py-2 rounded-xl text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Репозиторий</label>
+            <input id="gh-repo" type="text" placeholder="anki-sync"
+              class="w-full px-3 py-2 rounded-xl text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Путь к файлу</label>
+          <input id="gh-path" type="text" value="anki-data.json" placeholder="anki-data.json"
+            class="w-full px-3 py-2 rounded-xl text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+        </div>
+        <div class="pt-2 flex flex-col gap-2">
+          <button onclick="saveGitHubConfig()" class="w-full py-2.5 rounded-xl text-sm font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 transition-opacity">Сохранить настройки</button>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="pullFromGitHub()" class="py-2.5 px-3 rounded-xl text-sm font-medium border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center gap-1.5 transition-colors">
+              <i data-lucide="download" class="w-4 h-4"></i><span>Pull</span>
+            </button>
+            <button onclick="pushToGitHub()" class="py-2.5 px-3 rounded-xl text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600 flex items-center justify-center gap-1.5 transition-colors">
+              <i data-lucide="upload" class="w-4 h-4"></i><span>Push</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- МОДАЛЬНОЕ ОКНО: НАСТРОЙКИ КОЛОДЫ (SM-2) -->
+  <div id="deck-settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+    <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-fade-in">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
+        <h2 class="font-semibold text-base">Параметры алгоритма SM-2</h2>
+        <button onclick="closeDeckSettingsModal()" class="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="deck-settings-body" class="p-5 space-y-3 max-h-[75vh] overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- МОДАЛЬНОЕ ОКНО: КАРТОЧКА -->
+  <div id="card-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+    <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-fade-in">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
+        <h2 id="card-modal-title" class="font-semibold text-base">Новая карточка</h2>
+        <button onclick="closeCardModal()" class="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="card-form" onsubmit="submitCardForm(event)" class="p-5 space-y-4">
+        <input type="hidden" id="card-form-id" />
+        <div>
+          <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Лицевая сторона (Front) — поддержка **жирный**, *курсив*, `код`</label>
+          <textarea id="card-form-front" rows="3" required placeholder="Вопрос или термин..."
+            class="w-full px-3 py-2 rounded-xl text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"></textarea>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Обратная сторона (Back)</label>
+          <textarea id="card-form-back" rows="4" required placeholder="Ответ, перевод или пояснение..."
+            class="w-full px-3 py-2 rounded-xl text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeCardModal()" class="px-4 py-2 rounded-xl text-sm font-medium border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800">Отмена</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <input type="file" id="import-file-input" accept=".json,.apkg,application/json" class="hidden" onchange="handleImportFile(event)" />
+
+  <script>
+    const STORAGE_KEY_DATA = 'ankiflow_data_v1';
+    const STORAGE_KEY_GH = 'ankiflow_github_cfg_v1';
+    const STORAGE_KEY_SHA = 'ankiflow_github_sha_v1';
+    const STORAGE_KEY_THEME = 'ankiflow_theme_v1';
+
+    const DEFAULT_DECK_SETTINGS = {
+      learningSteps: [1, 10],
+      relearningSteps: [10],
+      graduatingInterval: 1,
+      easyInterval: 4,
+      startingEase: 2.5,
+      easyBonus: 1.3,
+      hardMultiplier: 1.2,
+      intervalModifier: 1.0,
+      newIntervalAfterLapse: 0.0
+    };
+
+    const MINUTE_MS = 60_000;
+    const DAY_MS = 86_400_000;
+
+    let appData = null;
+    let ghConfig = { token: '', owner: '', repo: '', path: 'anki-data.json' };
+    let fileSha = null;
+
+    const sessionMediaUrls = new Map();
+    let activeAudio = null;
+
+    let syncStatus = { state: 'idle', message: 'Не настроено' };
+    let currentMode = window.innerWidth >= 900 ? 'editor' : 'study';
+    let selectedDeckId = null;
+
+    let studyState = {
+      activeDeckId: null,
+      queue: [],
+      currentCardId: null,
+      flipped: false,
+      studyAhead: false,
+      reviewedCount: 0
+    };
+
+    let editorSearch = '';
+    let editorFilter = 'all';
+
+    /* INDEXEDDB */
+    const IDB_NAME = 'ankiflow_media_db';
+    const IDB_VERSION = 1;
+    const IDB_STORE = 'audio';
+    let mediaDbPromise = null;
+
+    function openMediaDB() {
+      if (mediaDbPromise) return mediaDbPromise;
+      mediaDbPromise = new Promise((resolve, reject) => {
+        if (!window.indexedDB) { reject(new Error('IndexedDB не поддерживается')); return; }
+        const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      return mediaDbPromise;
+    }
+
+    async function saveMediaBlob(key, blob) {
+      try {
+        const db = await openMediaDB();
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(blob, key);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (err) {
+        console.warn('Ошибка сохранения аудио:', key, err);
+        return false;
+      }
+    }
+
+    async function getMediaBlob(key) {
+      try {
+        const db = await openMediaDB();
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).get(key);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => reject(req.error);
+        });
+      } catch (err) {
+        console.warn('Ошибка чтения аудио:', key, err);
+        return null;
+      }
+    }
+
+    async function deleteMediaKeys(keys) {
+      if (!keys.length) return;
+      try {
+        const db = await openMediaDB();
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          const store = tx.objectStore(IDB_STORE);
+          for (const key of keys) {
+            store.delete(key);
+            const url = sessionMediaUrls.get(key);
+            if (url) { URL.revokeObjectURL(url); sessionMediaUrls.delete(key); }
+          }
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (err) {
+        console.warn('Ошибка очистки аудио:', err);
+      }
+    }
+
+    /* УТИЛИТЫ */
+    function uid() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
+    function utf8ToBase64(str) {
+      const bytes = new TextEncoder().encode(str);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      return btoa(binary);
+    }
+    function base64ToUtf8(b64) {
+      const clean = b64.replace(/\s+/g, '');
+      const binary = atob(clean);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return new TextDecoder('utf-8').decode(bytes);
+    }
+    function renderMarkdown(raw) {
+      if (!raw) return '';
+      let s = String(raw).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+      s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+      return s.replace(/\n/g, '<br />');
+    }
+    function escapeAttr(str) {
+      return String(str || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    async function playMedia(filename, event) {
+      if (event) event.stopPropagation();
+      if (!filename) return;
+      let url = sessionMediaUrls.get(filename);
+      if (!url) {
+        const blob = await getMediaBlob(filename);
+        if (!blob) { showToast('Аудиофайл не найден в локальном хранилище', 'info'); return; }
+        url = URL.createObjectURL(blob);
+        sessionMediaUrls.set(filename, url);
+      }
+      if (activeAudio) { activeAudio.pause(); activeAudio = null; }
+      activeAudio = new Audio(url);
+      activeAudio.play().catch(() => {});
+    }
+    function formatInterval(ms) {
+      const minutes = ms / MINUTE_MS;
+      if (minutes < 60) return `${Math.round(minutes * 10) / 10} мин`;
+      const hours = minutes / 60;
+      if (hours < 24) return `${Math.round(hours)} ч`;
+      const days = hours / 24;
+      if (days < 30) return `${Math.round(days)} дн`;
+      if (days < 365) return `${Math.round((days / 30) * 10) / 10} мес`;
+      return `${Math.round((days / 365) * 10) / 10} г`;
+    }
+    function formatDueShort(due) {
+      const now = Date.now();
+      return due <= now ? 'Сейчас' : 'через ' + formatInterval(due - now);
+    }
+    function getStateBadge(state) {
+      const map = {
+        new: { label: 'Новая', cls: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' },
+        learning: { label: 'Обучение', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' },
+        review: { label: 'Повтор', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' },
+        relearning: { label: 'Переучивание', cls: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' }
+      };
+      const item = map[state] || map.new;
+      return `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium ${item.cls}">${item.label}</span>`;
+    }
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colors = {
+        info: 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900',
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white'
+      };
+      el.className = `px-4 py-2.5 rounded-xl text-sm font-medium shadow-lg pointer-events-auto animate-fade-in text-center ${colors[type] || colors.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; setTimeout(() => el.remove(), 260); }, 3200);
+    }
+
+    /* АЛГОРИТМ SM-2 */
+    function applyFuzz(days) {
+      if (days < 3) return days;
+      let delta = 0;
+      if (days < 7) delta = Math.floor(Math.random() * 3) - 1;
+      else if (days < 30) { const range = Math.max(2, Math.round(days * 0.15)); delta = Math.floor(Math.random() * (range * 2 + 1)) - range; }
+      else { const range = Math.max(4, Math.round(days * 0.05)); delta = Math.floor(Math.random() * (range * 2 + 1)) - range; }
+      return Math.max(1, days + delta);
+    }
+    function computeSM2(card, rating, deckSettings, now = Date.now(), withFuzz = true) {
+      const cfg = { ...DEFAULT_DECK_SETTINGS, ...(deckSettings || {}) };
+      const learningSteps = (cfg.learningSteps && cfg.learningSteps.length) ? cfg.learningSteps : [1, 10];
+      const relearningSteps = (cfg.relearningSteps && cfg.relearningSteps.length) ? cfg.relearningSteps : [10];
+      const next = { ...card };
+      let previewMs = MINUTE_MS;
+
+      if (next.state === 'new' || next.state === 'learning') {
+        const stepIdx = Math.min(next.stepIndex || 0, learningSteps.length - 1);
+        if (rating === 1) { next.stepIndex = 0; next.state = 'learning'; previewMs = learningSteps[0] * MINUTE_MS; next.due = now + previewMs; }
+        else if (rating === 2) {
+          const intervalMin = (stepIdx === 0 && learningSteps.length > 1) ? (learningSteps[0] + learningSteps[1]) / 2 : learningSteps[stepIdx];
+          next.state = 'learning'; previewMs = intervalMin * MINUTE_MS; next.due = now + previewMs;
+        } else if (rating === 3) {
+          if (stepIdx + 1 < learningSteps.length) { next.stepIndex = stepIdx + 1; next.state = 'learning'; previewMs = learningSteps[next.stepIndex] * MINUTE_MS; next.due = now + previewMs; }
+          else { next.state = 'review'; next.interval = cfg.graduatingInterval; next.reps = (next.reps || 0) + 1; previewMs = next.interval * DAY_MS; next.due = now + previewMs; }
+        } else if (rating === 4) { next.state = 'review'; next.interval = cfg.easyInterval; next.reps = (next.reps || 0) + 1; previewMs = next.interval * DAY_MS; next.due = now + previewMs; }
+      } else if (next.state === 'review') {
+        const overdueDays = Math.max(0, (now - next.due) / DAY_MS);
+        const curInterval = Math.max(1, next.interval || 1);
+        const curEase = Math.max(1.3, next.ease || cfg.startingEase);
+        if (rating === 1) {
+          next.lapses = (next.lapses || 0) + 1; next.ease = Math.max(1.3, Number((curEase - 0.20).toFixed(4)));
+          next.interval = Math.max(1, Math.round(curInterval * cfg.newIntervalAfterLapse)); next.state = 'relearning'; next.stepIndex = 0;
+          previewMs = relearningSteps[0] * MINUTE_MS; next.due = now + previewMs;
+        } else if (rating === 2) {
+          next.ease = Math.max(1.3, Number((curEase - 0.15).toFixed(4)));
+          const nextInterval = Math.max(curInterval + 1, Math.round(curInterval * cfg.hardMultiplier * cfg.intervalModifier));
+          next.interval = nextInterval; next.reps = (next.reps || 0) + 1;
+          const finalDays = withFuzz ? applyFuzz(nextInterval) : nextInterval; previewMs = nextInterval * DAY_MS; next.due = now + finalDays * DAY_MS;
+        } else if (rating === 3) {
+          const nextInterval = Math.max(curInterval + 1, Math.round((curInterval + overdueDays / 2) * curEase * cfg.intervalModifier));
+          next.interval = nextInterval; next.reps = (next.reps || 0) + 1;
+          const finalDays = withFuzz ? applyFuzz(nextInterval) : nextInterval; previewMs = nextInterval * DAY_MS; next.due = now + finalDays * DAY_MS;
+        } else if (rating === 4) {
+          const newEase = Number((curEase + 0.15).toFixed(4)); next.ease = newEase;
+          const nextInterval = Math.max(curInterval + 1, Math.round((curInterval + overdueDays) * newEase * cfg.easyBonus * cfg.intervalModifier));
+          next.interval = nextInterval; next.reps = (next.reps || 0) + 1;
+          const finalDays = withFuzz ? applyFuzz(nextInterval) : nextInterval; previewMs = nextInterval * DAY_MS; next.due = now + finalDays * DAY_MS;
+        }
+      } else if (next.state === 'relearning') {
+        const stepIdx = Math.min(next.stepIndex || 0, relearningSteps.length - 1);
+        if (rating === 1) { next.stepIndex = 0; previewMs = relearningSteps[0] * MINUTE_MS; next.due = now + previewMs; }
+        else if (rating === 2) { previewMs = relearningSteps[stepIdx] * MINUTE_MS; next.due = now + previewMs; }
+        else if (rating === 3) {
+          if (stepIdx + 1 < relearningSteps.length) { next.stepIndex = stepIdx + 1; previewMs = relearningSteps[next.stepIndex] * MINUTE_MS; next.due = now + previewMs; }
+          else { next.state = 'review'; previewMs = Math.max(1, next.interval || 1) * DAY_MS; next.due = now + previewMs; }
+        } else if (rating === 4) { next.state = 'review'; next.interval = Math.max(1, (next.interval || 1) + 1); previewMs = next.interval * DAY_MS; next.due = now + previewMs; }
+      }
+      return { card: next, previewMs };
+    }
+
+    /* ДАННЫЕ, ОБЩАЯ БИБЛИОТЕКА И GITHUB */
+    function createSeedData() {
+      const now = Date.now();
+      return {
+        updatedAt: now,
+        decks: [
+          { id: 'deck-english', name: 'Английские слова (B2–C1)', pinned: false, settings: { ...DEFAULT_DECK_SETTINGS } },
+          { id: 'deck-js', name: 'Основы JavaScript', pinned: false, settings: { ...DEFAULT_DECK_SETTINGS } }
+        ],
+        cards: [
+          { id: uid(), deckId: 'deck-english', front: '**Ubiquitous**', back: 'Вездесущий, повсеместный.\n\n*Smartphones have become ubiquitous in modern life.*', state: 'new', stepIndex: 0, interval: 0, ease: 2.5, reps: 0, lapses: 0, due: now - 1000 },
+          { id: uid(), deckId: 'deck-english', front: '**Ephemeral**', back: 'Мимолётный, недолговечный.\n\n*Fame can be ephemeral.*', state: 'new', stepIndex: 0, interval: 0, ease: 2.5, reps: 0, lapses: 0, due: now - 1000 },
+          { id: uid(), deckId: 'deck-js', front: 'В чём разница между `==` и `===`?', back: '`==` выполняет **нестрогое** сравнение с приведением типов.\n`===` выполняет **строгое** сравнение без приведения типов.', state: 'new', stepIndex: 0, interval: 0, ease: 2.5, reps: 0, lapses: 0, due: now - 1000 }
+        ]
+      };
+    }
+
+    function loadLocalState() {
+      const hasSaved = !!localStorage.getItem(STORAGE_KEY_DATA);
+      try {
+        const rawData = localStorage.getItem(STORAGE_KEY_DATA);
+        appData = rawData ? JSON.parse(rawData) : createSeedData();
+      } catch (e) { appData = createSeedData(); }
+      try {
+        const rawGh = localStorage.getItem(STORAGE_KEY_GH);
+        if (rawGh) ghConfig = { ...ghConfig, ...JSON.parse(rawGh) };
+      } catch (e) {}
+      fileSha = localStorage.getItem(STORAGE_KEY_SHA) || null;
+      if (appData.decks.length > 0 && !selectedDeckId) selectedDeckId = appData.decks[0].id;
+      if (ghConfig.token && ghConfig.owner && ghConfig.repo) setSyncStatus('synced', 'Кэш готов');
+      else setSyncStatus('idle', 'Не настроено');
+      return hasSaved;
+    }
+
+    async function loadSharedLibrary(force = false) {
+      try {
+        const res = await fetch('./library.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) throw new Error('Файл library.json не найден');
+        const shared = await res.json();
+        if (!Array.isArray(shared.decks) || !Array.isArray(shared.cards)) return;
+
+        if (force) {
+          const existingDeckIds = new Set(appData.decks.map(d => d.id));
+          const existingCardIds = new Set(appData.cards.map(c => c.id));
+          let addedDecks = 0, addedCards = 0;
+
+          for (const d of shared.decks) {
+            if (!existingDeckIds.has(d.id)) {
+              appData.decks.push(d);
+              addedDecks++;
+            }
+          }
+          for (const c of shared.cards) {
+            if (!existingCardIds.has(c.id)) {
+              appData.cards.push(c);
+              addedCards++;
+            }
+          }
+          if (!selectedDeckId && appData.decks.length > 0) selectedDeckId = appData.decks[0].id;
+          saveLocalData(false);
+          render();
+          showToast(
+            addedDecks || addedCards
+              ? `Добавлено: ${addedDecks} колод, ${addedCards} карточек`
+              : 'Библиотека уже актуальна',
+            'success'
+          );
+        } else {
+          appData = shared;
+          selectedDeckId = appData.decks[0]?.id || null;
+          saveLocalData(false);
+          render();
+        }
+      } catch (err) {
+        if (force) showToast('Не удалось загрузить library.json', 'error');
+      }
+    }
+
+    function saveLocalData(markDirty = true) {
+      appData.updatedAt = Date.now();
+      localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(appData));
+      if (markDirty) setSyncStatus('dirty', 'Есть несохранённые изменения');
+    }
+
+    function setSyncStatus(state, message) {
+      syncStatus = { state, message };
+      const dot = document.getElementById('sync-dot');
+      const label = document.getElementById('sync-label');
+      const banner = document.getElementById('modal-sync-banner');
+      const dotMap = { idle: 'bg-zinc-400', synced: 'bg-emerald-500', dirty: 'bg-amber-500', syncing: 'bg-indigo-500 animate-pulse', error: 'bg-rose-500' };
+      if (dot) dot.className = `w-2 h-2 rounded-full ${dotMap[state] || dotMap.idle}`;
+      if (label) label.textContent = message;
+      if (banner) banner.textContent = `Статус: ${message}`;
+    }
+
+    function getGitHubUrl() {
+      return `https://api.github.com/repos/${ghConfig.owner.trim()}/${ghConfig.repo.trim()}/contents/${(ghConfig.path || 'anki-data.json').trim().replace(/^\/+/, '')}`;
+    }
+    function validateGhConfig() {
+      if (!ghConfig.token || !ghConfig.owner || !ghConfig.repo) { showToast('Заполните Token, владельца и репозиторий', 'error'); openSettingsModal(); return false; }
+      return true;
+    }
+    async function pullFromGitHub() {
+      if (!validateGhConfig()) return;
+      setSyncStatus('syncing', 'Загрузка...');
+      try {
+        const res = await fetch(getGitHubUrl(), { headers: { 'Authorization': `Bearer ${ghConfig.token}`, 'Accept': 'application/vnd.github+json' }, cache: 'no-store' });
+        if (res.status === 404) { fileSha = null; localStorage.removeItem(STORAGE_KEY_SHA); setSyncStatus('dirty', 'Файл ещё не создан (сделайте Push)'); showToast('Файл не найден — нажмите Push', 'info'); return; }
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 120)}`);
+        const json = await res.json();
+        fileSha = json.sha; localStorage.setItem(STORAGE_KEY_SHA, fileSha);
+        const parsed = JSON.parse(base64ToUtf8(json.content || ''));
+        if (!Array.isArray(parsed.decks) || !Array.isArray(parsed.cards)) throw new Error('Некорректный формат anki-data.json');
+        appData = parsed;
+        if (appData.decks.length > 0 && !appData.decks.some(d => d.id === selectedDeckId)) selectedDeckId = appData.decks[0].id;
+        saveLocalData(false); setSyncStatus('synced', 'Синхронизировано'); showToast('Данные загружены с GitHub', 'success'); render();
+      } catch (err) { setSyncStatus('error', `Ошибка: ${err.message}`); showToast(`Ошибка Pull: ${err.message}`, 'error'); }
+    }
+    async function pushToGitHub() {
+      if (!validateGhConfig()) return;
+      setSyncStatus('syncing', 'Сохранение...');
+      try {
+        if (!fileSha) {
+          const checkRes = await fetch(getGitHubUrl(), { headers: { 'Authorization': `Bearer ${ghConfig.token}`, 'Accept': 'application/vnd.github+json' }, cache: 'no-store' });
+          if (checkRes.ok) fileSha = (await checkRes.json()).sha;
+        }
+        const body = { message: `AnkiFlow sync (${new Date().toISOString()})`, content: utf8ToBase64(JSON.stringify(appData, null, 2)) };
+        if (fileSha) body.sha = fileSha;
+        const res = await fetch(getGitHubUrl(), { method: 'PUT', headers: { 'Authorization': `Bearer ${ghConfig.token}`, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 120)}`);
+        const resJson = await res.json();
+        fileSha = resJson.content?.sha || fileSha; if (fileSha) localStorage.setItem(STORAGE_KEY_SHA, fileSha);
+        setSyncStatus('synced', 'Синхронизировано'); showToast('Сохранено на GitHub', 'success');
+      } catch (err) { setSyncStatus('error', `Ошибка: ${err.message}`); showToast(`Ошибка Push: ${err.message}`, 'error'); }
+    }
+    function openSettingsModal() {
+      document.getElementById('gh-token').value = ghConfig.token || '';
+      document.getElementById('gh-owner').value = ghConfig.owner || '';
+      document.getElementById('gh-repo').value = ghConfig.repo || '';
+      document.getElementById('gh-path').value = ghConfig.path || 'anki-data.json';
+      document.getElementById('modal-sync-banner').textContent = `Статус: ${syncStatus.message}`;
+      const modal = document.getElementById('settings-modal');
+      modal.classList.remove('hidden'); modal.classList.add('flex'); lucide.createIcons();
+    }
+    function closeSettingsModal() { const modal = document.getElementById('settings-modal'); modal.classList.add('hidden'); modal.classList.remove('flex'); }
+    function saveGitHubConfig() {
+      ghConfig = {
+        token: document.getElementById('gh-token').value.trim(),
+        owner: document.getElementById('gh-owner').value.trim(),
+        repo: document.getElementById('gh-repo').value.trim(),
+        path: document.getElementById('gh-path').value.trim() || 'anki-data.json'
+      };
+      localStorage.setItem(STORAGE_KEY_GH, JSON.stringify(ghConfig));
+      showToast('Настройки GitHub сохранены', 'success');
+      if (ghConfig.token && ghConfig.owner && ghConfig.repo) setSyncStatus('dirty', 'Готово к синхронизации');
+    }
+
+    function initTheme() {
+      const saved = localStorage.getItem(STORAGE_KEY_THEME);
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.classList.toggle('dark', saved ? saved === 'dark' : prefersDark);
+    }
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      localStorage.setItem(STORAGE_KEY_THEME, isDark ? 'dark' : 'light');
+    }
+
+    /* ТРЕНИРОВКА И ЗАКРЕПЛЕНИЕ */
+    function getDeckStats(deckId) {
+      const now = Date.now();
+      const cards = appData.cards.filter(c => c.deckId === deckId);
+      let newCount = 0, learningCount = 0, reviewCount = 0;
+      for (const c of cards) {
+        if (c.due > now) continue;
+        if (c.state === 'new') newCount++;
+        else if (c.state === 'learning' || c.state === 'relearning') learningCount++;
+        else if (c.state === 'review') reviewCount++;
+      }
+      return { total: cards.length, dueTotal: newCount + learningCount + reviewCount, newCount, learningCount, reviewCount };
+    }
+
+    function togglePinDeck(deckId, event) {
+      if (event) event.stopPropagation();
+      const deck = appData.decks.find(d => d.id === deckId);
+      if (!deck) return;
+      deck.pinned = !deck.pinned;
+      saveLocalData(true);
+      showToast(deck.pinned ? `«${deck.name}» закреплена` : `«${deck.name}» откреплена`, 'info');
+      render();
+    }
+
+    function startStudy(deckId, studyAhead = false) {
+      const now = Date.now();
+      const deckCards = appData.cards.filter(c => c.deckId === deckId);
+      let queue = studyAhead ? [...deckCards] : deckCards.filter(c => c.due <= now);
+      queue.sort((a, b) => a.due - b.due);
+      studyState = { activeDeckId: deckId, queue: queue.map(c => c.id), currentCardId: queue.length > 0 ? queue[0].id : null, flipped: false, studyAhead, reviewedCount: 0 };
+      currentMode = 'study'; render();
+      if (queue[0]?.frontAudio) playMedia(queue[0].frontAudio);
+    }
+    function flipCard() {
+      if (!studyState.currentCardId) return;
+      studyState.flipped = !studyState.flipped; render();
+      if (studyState.flipped) {
+        const card = appData.cards.find(c => c.id === studyState.currentCardId);
+        if (card?.backAudio) playMedia(card.backAudio);
+      }
+    }
+    function answerCard(rating) {
+      const cardIdx = appData.cards.findIndex(c => c.id === studyState.currentCardId);
+      if (cardIdx === -1) return;
+      const deck = appData.decks.find(d => d.id === studyState.activeDeckId);
+      const { card: updated } = computeSM2(appData.cards[cardIdx], rating, deck?.settings, Date.now(), true);
+      appData.cards[cardIdx] = updated;
+      studyState.reviewedCount += 1;
+      saveLocalData(true);
+      studyState.queue.shift();
+      if ((updated.state === 'learning' || updated.state === 'relearning') && !studyState.studyAhead) {
+        if (!studyState.queue.includes(updated.id)) studyState.queue.push(updated.id);
+      }
+      studyState.currentCardId = studyState.queue.length > 0 ? studyState.queue[0] : null;
+      studyState.flipped = false; render();
+      const nextCard = appData.cards.find(c => c.id === studyState.currentCardId);
+      if (nextCard?.frontAudio) playMedia(nextCard.frontAudio);
+    }
+    function goHome() { studyState.activeDeckId = null; studyState.currentCardId = null; render(); }
+    function switchMode(mode) { currentMode = mode; if (mode === 'editor') studyState.activeDeckId = null; render(); }
+
+    /* РЕДАКТОР И ИМПОРТ .APKG / .JSON */
+    function createDeck() {
+      const name = prompt('Название новой колоды:');
+      if (!name || !name.trim()) return;
+      const deck = { id: uid(), name: name.trim(), pinned: false, settings: { ...DEFAULT_DECK_SETTINGS } };
+      appData.decks.push(deck); selectedDeckId = deck.id; saveLocalData(true); render();
+    }
+    function renameDeck(deckId) {
+      const deck = appData.decks.find(d => d.id === deckId);
+      if (!deck) return;
+      const name = prompt('Новое название колоды:', deck.name);
+      if (!name || !name.trim()) return;
+      deck.name = name.trim(); saveLocalData(true); render();
+    }
+    function deleteDeck(deckId) {
+      const deck = appData.decks.find(d => d.id === deckId);
+      if (!deck) return;
+      if (!confirm(`Удалить колоду «${deck.name}» и все её карточки (включая локальную озвучку)?`)) return;
+      const removedCards = appData.cards.filter(c => c.deckId === deckId);
+      const remainingCards = appData.cards.filter(c => c.deckId !== deckId);
+      const stillUsed = new Set();
+      for (const c of remainingCards) { if (c.frontAudio) stillUsed.add(c.frontAudio); if (c.backAudio) stillUsed.add(c.backAudio); }
+      const toDelete = [];
+      for (const c of removedCards) {
+        if (c.frontAudio && !stillUsed.has(c.frontAudio)) toDelete.push(c.frontAudio);
+        if (c.backAudio && !stillUsed.has(c.backAudio)) toDelete.push(c.backAudio);
+      }
+      if (toDelete.length) deleteMediaKeys([...new Set(toDelete)]);
+      appData.decks = appData.decks.filter(d => d.id !== deckId);
+      appData.cards = remainingCards;
+      selectedDeckId = appData.decks[0]?.id || null;
+      saveLocalData(true); render();
+    }
+    function openDeckSettingsModal(deckId) {
+      const deck = appData.decks.find(d => d.id === deckId);
+      if (!deck) return;
+      const cfg = { ...DEFAULT_DECK_SETTINGS, ...(deck.settings || {}) };
+      document.getElementById('deck-settings-body').innerHTML = `
+        <form onsubmit="saveDeckSettings(event, '${deck.id}')" class="space-y-3 text-sm">
+          <div class="grid grid-cols-2 gap-3">
+            <label class="block"><span class="text-xs text-zinc-500">Шаги обучения (мин)</span><input name="learningSteps" value="${cfg.learningSteps.join(', ')}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" /></label>
+            <label class="block"><span class="text-xs text-zinc-500">Переучивание (мин)</span><input name="relearningSteps" value="${cfg.relearningSteps.join(', ')}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" /></label>
+            <label class="block"><span class="text-xs text-zinc-500">Выпускной интервал (дн)</span><input name="graduatingInterval" type="number" step="1" value="${cfg.graduatingInterval}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" /></label>
+            <label class="block"><span class="text-xs text-zinc-500">Интервал Easy (дн)</span><input name="easyInterval" type="number" step="1" value="${cfg.easyInterval}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" /></label>
+            <label class="block"><span class="text-xs text-zinc-500">Стартовый Ease</span><input name="startingEase" type="number" step="0.05" value="${cfg.startingEase}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" /></label>
+            <label class="block"><span class="text-xs text-zinc-500">Бонус Easy</span><input name="easyBonus" type="number" step="0.05" value="${cfg.easyBonus}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" /></label>
+            <label class="block"><span class="text-xs text-zinc-500">Множитель Hard</span><input name="hardMultiplier" type="number" step="0.05" value="${cfg.hardMultiplier}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" /></label>
+            <label class="block"><span class="text-xs text-zinc-500">Модификатор интервала</span><input name="intervalModifier" type="number" step="0.05" value="${cfg.intervalModifier}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" /></label>
+          </div>
+          <div class="flex justify-end gap-2 pt-3">
+            <button type="button" onclick="closeDeckSettingsModal()" class="px-4 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700">Отмена</button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-500 text-white font-medium">Сохранить</button>
+          </div>
+        </form>`;
+      const modal = document.getElementById('deck-settings-modal'); modal.classList.remove('hidden'); modal.classList.add('flex');
+    }
+    function closeDeckSettingsModal() { const modal = document.getElementById('deck-settings-modal'); modal.classList.add('hidden'); modal.classList.remove('flex'); }
+    function saveDeckSettings(e, deckId) {
+      e.preventDefault();
+      const deck = appData.decks.find(d => d.id === deckId); if (!deck) return;
+      const f = e.target;
+      const parseSteps = (str, fallback) => { const arr = str.split(',').map(x => parseFloat(x.trim())).filter(x => !isNaN(x) && x > 0); return arr.length ? arr : fallback; };
+      deck.settings = {
+        ...DEFAULT_DECK_SETTINGS,
+        learningSteps: parseSteps(f.learningSteps.value, [1, 10]),
+        relearningSteps: parseSteps(f.relearningSteps.value, [10]),
+        graduatingInterval: Math.max(1, parseInt(f.graduatingInterval.value, 10) || 1),
+        easyInterval: Math.max(1, parseInt(f.easyInterval.value, 10) || 4),
+        startingEase: Math.max(1.3, parseFloat(f.startingEase.value) || 2.5),
+        easyBonus: Math.max(1, parseFloat(f.easyBonus.value) || 1.3),
+        hardMultiplier: Math.max(1, parseFloat(f.hardMultiplier.value) || 1.2),
+        intervalModifier: Math.max(0.1, parseFloat(f.intervalModifier.value) || 1.0),
+        newIntervalAfterLapse: 0.0
+      };
+      saveLocalData(true); closeDeckSettingsModal(); showToast('Настройки колоды обновлены', 'success');
+    }
+    function openCardModal(cardId = null) {
+      if (!selectedDeckId) { showToast('Сначала выберите или создайте колоду', 'error'); return; }
+      const title = document.getElementById('card-modal-title'), idInput = document.getElementById('card-form-id');
+      const frontInput = document.getElementById('card-form-front'), backInput = document.getElementById('card-form-back');
+      if (cardId) {
+        const card = appData.cards.find(c => c.id === cardId); if (!card) return;
+        title.textContent = 'Редактировать карточку'; idInput.value = card.id; frontInput.value = card.front; backInput.value = card.back;
+      } else {
+        title.textContent = 'Новая карточка'; idInput.value = ''; frontInput.value = ''; backInput.value = '';
+      }
+      const modal = document.getElementById('card-modal'); modal.classList.remove('hidden'); modal.classList.add('flex');
+      setTimeout(() => frontInput.focus(), 60);
+    }
+    function closeCardModal() { const modal = document.getElementById('card-modal'); modal.classList.add('hidden'); modal.classList.remove('flex'); }
+    function submitCardForm(e) {
+      e.preventDefault();
+      const id = document.getElementById('card-form-id').value;
+      const front = document.getElementById('card-form-front').value.trim();
+      const back = document.getElementById('card-form-back').value.trim();
+      if (!front || !back) return;
+      if (id) {
+        const card = appData.cards.find(c => c.id === id);
+        if (card) { card.front = front; card.back = back; }
+        showToast('Карточка обновлена', 'success');
+      } else {
+        const deck = appData.decks.find(d => d.id === selectedDeckId);
+        appData.cards.push({ id: uid(), deckId: selectedDeckId, front, back, state: 'new', stepIndex: 0, interval: 0, ease: deck?.settings?.startingEase || 2.5, reps: 0, lapses: 0, due: Date.now() - 1000 });
+        showToast('Карточка добавлена', 'success');
+      }
+      saveLocalData(true); closeCardModal(); render();
+    }
+    function deleteCard(cardId) { if (!confirm('Удалить эту карточку?')) return; appData.cards = appData.cards.filter(c => c.id !== cardId); saveLocalData(true); render(); }
+    function exportJSON() {
+      const blob = new Blob([JSON.stringify(appData, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `anki-data-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+      URL.revokeObjectURL(url); showToast('Бэкап экспортирован', 'success');
+    }
+    function triggerImportFile() { document.getElementById('import-file-input').click(); }
+    function extractSoundAndCleanHtml(raw) {
+      if (!raw) return { text: '', audio: null };
+      let s = String(raw), audio = null;
+      const soundMatch = s.match(/\[sound:([^\]]+)\]/i);
+      if (soundMatch) audio = soundMatch[1].trim();
+      s = s.replace(/\[sound:[^\]]+\]/gi, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/div>/gi, '\n').replace(/<[^>]+>/g, '');
+      const tmp = document.createElement('textarea'); tmp.innerHTML = s;
+      return { text: tmp.value.replace(/\n{3,}/g, '\n\n').trim(), audio };
+    }
+    async function handleImportFile(e) {
+      const file = e.target.files?.[0]; if (!file) return; e.target.value = '';
+      if (file.name.toLowerCase().endsWith('.apkg')) { await importAPKG(file); return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (!Array.isArray(parsed.decks) || !Array.isArray(parsed.cards)) throw new Error('Неверный формат JSON');
+          appData = parsed; selectedDeckId = appData.decks[0]?.id || null;
+          saveLocalData(true); showToast('JSON импортирован', 'success'); render();
+        } catch (err) { showToast('Ошибка импорта: ' + err.message, 'error'); }
+      };
+      reader.readAsText(file);
+    }
+    async function importAPKG(file) {
+      if (typeof JSZip === 'undefined' || typeof initSqlJs === 'undefined') { showToast('Библиотеки для .apkg ещё не загрузились', 'error'); return; }
+      showToast('Распаковка .apkg и сохранение озвучки...', 'info');
+      try {
+        const zip = await JSZip.loadAsync(file);
+        const dbFile = zip.file('collection.anki21') || zip.file('collection.anki2');
+        if (!dbFile) throw new Error('В архиве не найдена база Anki');
+        const dbBuffer = await dbFile.async('uint8array');
+        const SQL = await initSqlJs({ locateFile: f => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${f}` });
+        const db = new SQL.Database(dbBuffer);
+        let deckName = file.name.replace(/\.apkg$/i, '');
+        try {
+          const colRes = db.exec('SELECT decks FROM col LIMIT 1');
+          if (colRes.length > 0 && colRes[0].values.length > 0) {
+            const names = Object.values(JSON.parse(colRes[0].values[0][0])).map(d => d?.name).filter(n => n && n.toLowerCase() !== 'default');
+            if (names.length > 0) deckName = names[0];
+          }
+        } catch (_) {}
+        let audioCount = 0;
+        const mediaFile = zip.file('media');
+        if (mediaFile) {
+          try {
+            const mediaMap = JSON.parse(await mediaFile.async('text'));
+            for (const [zipKey, realName] of Object.entries(mediaMap)) {
+              const entry = zip.file(zipKey);
+              if (entry && /\.(mp3|wav|ogg|m4a|webm)$/i.test(realName)) {
+                const blob = await entry.async('blob');
+                if (await saveMediaBlob(realName, blob)) audioCount++;
+                sessionMediaUrls.set(realName, URL.createObjectURL(blob));
+              }
+            }
+          } catch (_) {}
+        }
+        const notesRes = db.exec('SELECT flds FROM notes'); db.close();
+        if (!notesRes.length || !notesRes[0].values.length) throw new Error('В колоде не найдено карточек');
+        const newDeckId = uid();
+        const newDeck = { id: newDeckId, name: deckName, pinned: false, settings: { ...DEFAULT_DECK_SETTINGS } };
+        const now = Date.now(), importedCards = [];
+        for (const row of notesRes[0].values) {
+          const rawFields = String(row[0] || '').split('\x1f'); if (rawFields.length < 2) continue;
+          const frontParsed = extractSoundAndCleanHtml(rawFields[0]);
+          const backParts = rawFields.slice(1).map(extractSoundAndCleanHtml);
+          const backText = backParts.map(p => p.text).filter(Boolean).join('\n\n');
+          const backAudio = backParts.find(p => p.audio)?.audio || null;
+          if (!frontParsed.text && !backText) continue;
+          importedCards.push({ id: uid(), deckId: newDeckId, front: frontParsed.text || '—', back: backText || '—', frontAudio: frontParsed.audio || null, backAudio, state: 'new', stepIndex: 0, interval: 0, ease: DEFAULT_DECK_SETTINGS.startingEase, reps: 0, lapses: 0, due: now - 1000 });
+        }
+        if (!importedCards.length) throw new Error('Не удалось извлечь карточки');
+        appData.decks.push(newDeck); appData.cards.push(...importedCards); selectedDeckId = newDeckId;
+        saveLocalData(true);
+        showToast(`Импортировано: ${importedCards.length} карт.${audioCount ? ` · озвучка: ${audioCount}` : ''}`, 'success');
+        render();
+      } catch (err) { console.error(err); showToast('Ошибка импорта .apkg: ' + err.message, 'error'); }
+    }
+
+    /* РЕНДЕРИНГ */
+    function updateModeButtons() {
+      const btnStudy = document.getElementById('mode-btn-study');
+      const btnEditor = document.getElementById('mode-btn-editor');
+      const activeCls = 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-sm';
+      const inactiveCls = 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100';
+      btnStudy.className = `px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-all ${currentMode === 'study' ? activeCls : inactiveCls}`;
+      btnEditor.className = `px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-all ${currentMode === 'editor' ? activeCls : inactiveCls}`;
+    }
+
+    function renderStudyHome(root) {
+      const sortedDecks = [...appData.decks].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+
+      const cardsHtml = sortedDecks.map(deck => {
+        const st = getDeckStats(deck.id);
+        const isPinned = !!deck.pinned;
+        return `
+          <div onclick="startStudy('${deck.id}')" class="cursor-pointer group relative bg-white dark:bg-zinc-900 border ${isPinned ? 'border-amber-400/70 dark:border-amber-500/50 ring-1 ring-amber-400/20' : 'border-zinc-200 dark:border-zinc-800 hover:border-indigo-400 dark:hover:border-indigo-500/60'} rounded-2xl p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-start gap-2 min-w-0">
+                ${isPinned ? `<i data-lucide="pin" class="w-4 h-4 text-amber-500 shrink-0 mt-1 fill-amber-500/20"></i>` : ''}
+                <h3 class="font-semibold text-base sm:text-lg leading-snug group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors truncate">${escapeAttr(deck.name)}</h3>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button onclick="togglePinDeck('${deck.id}', event)" title="${isPinned ? 'Открепить колоду' : 'Закрепить колоду'}"
+                  class="p-1.5 rounded-lg transition-colors ${isPinned ? 'text-amber-500 bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25' : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'}">
+                  <i data-lucide="${isPinned ? 'pin-off' : 'pin'}" class="w-3.5 h-3.5"></i>
+                </button>
+                <span class="text-xs px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500">${st.total}</span>
+              </div>
+            </div>
+            <div class="flex items-center justify-between pt-1">
+              <div class="flex items-center gap-3 text-sm font-medium">
+                <span class="text-blue-600 dark:text-blue-400" title="Новые">${st.newCount}</span>
+                <span class="text-amber-600 dark:text-amber-400" title="Обучение / Переучивание">${st.learningCount}</span>
+                <span class="text-emerald-600 dark:text-emerald-400" title="Повтор">${st.reviewCount}</span>
+              </div>
+              <span class="text-xs font-medium text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
+                ${st.dueTotal > 0 ? 'Учить' : 'Готово'}
+                <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+              </span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      root.innerHTML = `
+        <div class="max-w-3xl mx-auto animate-fade-in space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div>
+              <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">Колоды</h1>
+              <p class="text-sm text-zinc-500 dark:text-zinc-400 mt-1">Выберите колоду для интервального повторения. Закреплённые колоды всегда сверху.</p>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2 w-full sm:w-auto shrink-0">
+              <button onclick="loadSharedLibrary(true)" class="w-full sm:w-auto px-4 py-2.5 rounded-xl text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600 flex items-center justify-center gap-2 transition-colors">
+                <i data-lucide="library" class="w-4 h-4"></i>
+                <span>Обновить библиотеку</span>
+              </button>
+              <button onclick="openSettingsModal()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl text-sm font-medium border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center gap-2 transition-colors">
+                <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                <span>Синхронизировать</span>
+              </button>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            ${cardsHtml || `<div class="col-span-full text-center py-12 text-zinc-500">Колод пока нет. Перейдите в «Редактор», чтобы создать первую или импортировать .apkg.</div>`}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStudySession(root) {
+      const deck = appData.decks.find(d => d.id === studyState.activeDeckId);
+      if (!deck) { goHome(); return; }
+      const card = appData.cards.find(c => c.id === studyState.currentCardId);
+      if (!card) {
+        root.innerHTML = `
+          <div class="max-w-md mx-auto py-16 text-center animate-fade-in space-y-5">
+            <div class="w-16 h-16 mx-auto rounded-2xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center"><i data-lucide="check-circle-2" class="w-8 h-8"></i></div>
+            <div><h2 class="text-2xl font-bold">Всё повторено!</h2><p class="text-sm text-zinc-500 dark:text-zinc-400 mt-1">В колоде «${escapeAttr(deck.name)}» нет карточек к повторению на сегодня.</p></div>
+            <div class="flex flex-col gap-2.5 pt-2">
+              <button onclick="startStudy('${deck.id}', true)" class="w-full py-3 rounded-xl text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600 transition-colors">Учить досрочно</button>
+              <button onclick="goHome()" class="w-full py-3 rounded-xl text-sm font-medium border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors">Назад к колодам</button>
+            </div>
+          </div>`;
+        return;
+      }
+      const now = Date.now();
+      const preview = [1, 2, 3, 4].map(r => formatInterval(computeSM2(card, r, deck.settings, now, false).previewMs));
+      const frontAudioBtn = card.frontAudio ? `<button onclick="playMedia('${escapeAttr(card.frontAudio)}', event)" class="mt-4 px-3.5 py-2 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 text-xs font-medium inline-flex items-center gap-1.5 transition-colors"><i data-lucide="volume-2" class="w-4 h-4"></i> Озвучка</button>` : '';
+      const backAudioBtn = card.backAudio ? `<button onclick="playMedia('${escapeAttr(card.backAudio)}', event)" class="mt-4 px-3.5 py-2 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 text-xs font-medium inline-flex items-center gap-1.5 transition-colors"><i data-lucide="volume-2" class="w-4 h-4"></i> Озвучка ответа</button>` : '';
+      root.innerHTML = `
+        <div class="max-w-2xl mx-auto flex flex-col min-h-[calc(100vh-7.5rem)] justify-between gap-4 animate-fade-in">
+          <div class="flex items-center justify-between text-sm">
+            <button onclick="goHome()" class="flex items-center gap-1.5 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors py-1">
+              <i data-lucide="chevron-left" class="w-4 h-4"></i><span class="truncate max-w-[160px] sm:max-w-xs">${escapeAttr(deck.name)}</span>
+            </button>
+            <div class="flex items-center gap-2 text-xs font-medium text-zinc-500">
+              <span>Осталось: <strong class="text-zinc-900 dark:text-zinc-100">${studyState.queue.length}</strong></span>
+              ${studyState.studyAhead ? '<span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">Досрочно</span>' : ''}
+            </div>
+          </div>
+          <div onclick="if(!studyState.flipped) flipCard();" class="perspective flex-1 min-h-[300px] sm:min-h-[360px] cursor-pointer select-none">
+            <div class="flip-card-inner ${studyState.flipped ? 'is-flipped' : ''}">
+              <div class="flip-face absolute inset-0 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 sm:p-10 shadow-sm flex flex-col items-center justify-center text-center overflow-y-auto">
+                <div class="absolute top-4 left-5 text-[11px] uppercase tracking-wider font-semibold text-zinc-400">Вопрос</div>
+                <div class="absolute top-4 right-5">${getStateBadge(card.state)}</div>
+                <div class="md-content text-xl sm:text-2xl font-medium leading-relaxed max-w-lg">${renderMarkdown(card.front)}</div>
+                ${frontAudioBtn}
+                <div class="absolute bottom-4 text-xs text-zinc-400">Нажмите на карточку или Пробел</div>
+              </div>
+              <div class="flip-face flip-face-back absolute inset-0 bg-white dark:bg-zinc-900 border border-indigo-200 dark:border-indigo-500/40 rounded-3xl p-6 sm:p-10 shadow-sm flex flex-col justify-center items-center overflow-y-auto">
+                <div class="absolute top-4 left-5 text-[11px] uppercase tracking-wider font-semibold text-indigo-500">Ответ</div>
+                <div class="w-full text-sm text-zinc-400 pb-4 mb-4 border-b border-zinc-100 dark:border-zinc-800 text-center md-content">${renderMarkdown(card.front)}</div>
+                <div class="md-content text-lg sm:text-xl font-medium leading-relaxed text-center max-w-lg mx-auto">${renderMarkdown(card.back)}</div>
+                ${backAudioBtn}
+              </div>
+            </div>
+          </div>
+          <div class="pt-2 pb-1">
+            ${!studyState.flipped
+              ? `<button onclick="flipCard()" class="w-full py-4 rounded-2xl text-base font-semibold bg-indigo-500 text-white hover:bg-indigo-600 active:scale-[0.99] transition-all shadow-md shadow-indigo-500/20">Показать ответ</button>`
+              : `<div class="grid grid-cols-4 gap-2 sm:gap-3">
+                   <button onclick="answerCard(1)" class="py-3.5 px-1 rounded-2xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/20 flex flex-col items-center gap-0.5 active:scale-95 transition-all"><span class="text-xs sm:text-sm font-semibold">Снова</span><span class="text-[11px] opacity-80">${preview[0]}</span></button>
+                   <button onclick="answerCard(2)" class="py-3.5 px-1 rounded-2xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/20 flex flex-col items-center gap-0.5 active:scale-95 transition-all"><span class="text-xs sm:text-sm font-semibold">Трудно</span><span class="text-[11px] opacity-80">${preview[1]}</span></button>
+                   <button onclick="answerCard(3)" class="py-3.5 px-1 rounded-2xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 flex flex-col items-center gap-0.5 active:scale-95 transition-all"><span class="text-xs sm:text-sm font-semibold">Хорошо</span><span class="text-[11px] opacity-80">${preview[2]}</span></button>
+                   <button onclick="answerCard(4)" class="py-3.5 px-1 rounded-2xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 border border-sky-500/20 flex flex-col items-center gap-0.5 active:scale-95 transition-all"><span class="text-xs sm:text-sm font-semibold">Легко</span><span class="text-[11px] opacity-80">${preview[3]}</span></button>
+                 </div>
+                 <div class="hidden sm:block text-center text-[11px] text-zinc-400 mt-2">Горячие клавиши: 1 — Снова, 2 — Трудно, 3 — Хорошо, 4 — Легко</div>`}
+          </div>
+        </div>`;
+    }
+
+    function renderEditor(root) {
+      const selectedDeck = appData.decks.find(d => d.id === selectedDeckId);
+      const q = editorSearch.trim().toLowerCase();
+      const filteredCards = appData.cards.filter(c => c.deckId === selectedDeckId && (editorFilter === 'all' || c.state === editorFilter) && (!q || c.front.toLowerCase().includes(q) || c.back.toLowerCase().includes(q)));
+      const decksListHtml = appData.decks.map(d => {
+        const active = d.id === selectedDeckId, st = getDeckStats(d.id);
+        return `<div onclick="selectedDeckId='${d.id}'; render();" class="group cursor-pointer flex items-center justify-between px-3 py-2.5 rounded-xl text-sm transition-colors ${active ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300 font-medium' : 'hover:bg-zinc-100 dark:hover:bg-zinc-800/70'}"><span class="truncate">${d.pinned ? '📌 ' : ''}${escapeAttr(d.name)}</span><span class="text-xs opacity-60 shrink-0 ml-2">${st.total}</span></div>`;
+      }).join('');
+      const rowsHtml = filteredCards.map(c => `
+        <tr class="border-t border-zinc-100 dark:border-zinc-800/80 hover:bg-zinc-50 dark:hover:bg-zinc-800/40 transition-colors">
+          <td class="px-4 py-3 text-sm max-w-[240px] truncate">${escapeAttr(c.front)}</td>
+          <td class="px-4 py-3 text-sm text-zinc-500 dark:text-zinc-400 max-w-[260px] truncate hidden md:table-cell">${escapeAttr(c.back)}</td>
+          <td class="px-4 py-3 whitespace-nowrap">${getStateBadge(c.state)}</td>
+          <td class="px-4 py-3 text-xs text-zinc-500 whitespace-nowrap hidden sm:table-cell">${c.interval} дн · ${(c.ease || 2.5).toFixed(2)}</td>
+          <td class="px-4 py-3 text-xs text-zinc-500 whitespace-nowrap hidden lg:table-cell">${formatDueShort(c.due)}</td>
+          <td class="px-4 py-3 text-right whitespace-nowrap">
+            <button onclick="openCardModal('${c.id}')" class="p-1.5 rounded-lg hover:bg-zinc-200/70 dark:hover:bg-zinc-700/70 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100" title="Редактировать"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+            <button onclick="deleteCard('${c.id}')" class="p-1.5 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900/40 text-zinc-500 hover:text-rose-600" title="Удалить"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+          </td>
+        </tr>`).join('');
+      root.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 animate-fade-in">
+          <aside class="lg:col-span-3 space-y-3">
+            <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-3 space-y-2">
+              <div class="flex items-center justify-between px-1 pb-1">
+                <span class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Колоды</span>
+                <button onclick="createDeck()" class="p-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-indigo-500" title="Новая колода"><i data-lucide="plus" class="w-4 h-4"></i></button>
+              </div>
+              <div class="space-y-1">${decksListHtml || '<div class="text-xs text-zinc-400 p-2">Нет колод</div>'}</div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="exportJSON()" class="py-2 px-3 rounded-xl text-xs font-medium border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center gap-1.5"><i data-lucide="download" class="w-3.5 h-3.5"></i><span>Экспорт</span></button>
+              <button onclick="triggerImportFile()" title="Импорт JSON или Anki .apkg" class="py-2 px-3 rounded-xl text-xs font-medium border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center gap-1.5"><i data-lucide="upload" class="w-3.5 h-3.5"></i><span>.json / .apkg</span></button>
+            </div>
+          </aside>
+          <section class="lg:col-span-9 space-y-4">
+            ${selectedDeck ? `
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <h1 class="text-xl sm:text-2xl font-bold tracking-tight">${escapeAttr(selectedDeck.name)}</h1>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button onclick="startStudy('${selectedDeck.id}')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600 flex items-center gap-1.5"><i data-lucide="play" class="w-3.5 h-3.5"></i><span>Учить</span></button>
+                  <button onclick="openCardModal()" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 flex items-center gap-1.5"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span>Карточка</span></button>
+                  <button onclick="openDeckSettingsModal('${selectedDeck.id}')" class="p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800" title="Настройки SM-2"><i data-lucide="sliders-horizontal" class="w-4 h-4"></i></button>
+                  <button onclick="renameDeck('${selectedDeck.id}')" class="p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800" title="Переименовать"><i data-lucide="edit-3" class="w-4 h-4"></i></button>
+                  <button onclick="deleteDeck('${selectedDeck.id}')" class="p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-500" title="Удалить колоду"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                </div>
+              </div>
+              <div class="flex flex-col sm:flex-row gap-2.5">
+                <div class="relative flex-1">
+                  <i data-lucide="search" class="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                  <input type="text" value="${escapeAttr(editorSearch)}" oninput="editorSearch=this.value; render();" placeholder="Поиск по лицевой или обратной стороне..." class="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+                </div>
+                <select onchange="editorFilter=this.value; render();" class="px-3 py-2 rounded-xl text-sm bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 focus:outline-none">
+                  <option value="all" ${editorFilter === 'all' ? 'selected' : ''}>Все статусы</option>
+                  <option value="new" ${editorFilter === 'new' ? 'selected' : ''}>Новые (new)</option>
+                  <option value="learning" ${editorFilter === 'learning' ? 'selected' : ''}>Обучение (learning)</option>
+                  <option value="review" ${editorFilter === 'review' ? 'selected' : ''}>Повтор (review)</option>
+                  <option value="relearning" ${editorFilter === 'relearning' ? 'selected' : ''}>Переучивание (relearning)</option>
+                </select>
+              </div>
+              <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm">
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left border-collapse">
+                    <thead><tr class="text-[11px] uppercase tracking-wider text-zinc-400 bg-zinc-50 dark:bg-zinc-950/60"><th class="px-4 py-2.5 font-medium">Front</th><th class="px-4 py-2.5 font-medium hidden md:table-cell">Back</th><th class="px-4 py-2.5 font-medium">Статус</th><th class="px-4 py-2.5 font-medium hidden sm:table-cell">Инт. / Ease</th><th class="px-4 py-2.5 font-medium hidden lg:table-cell">Показ</th><th class="px-4 py-2.5 font-medium text-right">Действия</th></tr></thead>
+                    <tbody>${rowsHtml || `<tr><td colspan="6" class="px-4 py-10 text-center text-sm text-zinc-400">Карточки не найдены</td></tr>`}</tbody>
+                  </table>
+                </div>
+              </div>` : `<div class="py-16 text-center text-zinc-400">Выберите или создайте колоду слева.</div>`}
+          </section>
+        </div>`;
+    }
+
+    function render() {
+      updateModeButtons();
+      const root = document.getElementById('app-root');
+      if (currentMode === 'study') { if (studyState.activeDeckId) renderStudySession(root); else renderStudyHome(root); }
+      else renderEditor(root);
+      lucide.createIcons();
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      if (currentMode !== 'study' || !studyState.activeDeckId || !studyState.currentCardId) return;
+      if (e.code === 'Space') { e.preventDefault(); if (!studyState.flipped) flipCard(); }
+      else if (studyState.flipped && ['1', '2', '3', '4'].includes(e.key)) { e.preventDefault(); answerCard(parseInt(e.key, 10)); }
+    });
+
+    initTheme();
+    const hadLocalData = loadLocalState();
+    render();
+    if (!hadLocalData) {
+      loadSharedLibrary(false);
+    }
+  </script>
+</body>
+</html>
