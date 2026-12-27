@@ -1,0 +1,3096 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>AnkiFlow — Интервальное повторение</title>
+
+  <!-- iOS / PWA Meta Tags -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="AnkiFlow" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%2318181b'/%3E%3Crect x='42' y='52' width='80' height='92' rx='14' fill='%233f3f46' transform='rotate(-8 82 98)'/%3E%3Crect x='54' y='40' width='80' height='92' rx='14' fill='%236366f1'/%3E%3Cpath d='M76 86l12 12 24-24' stroke='%23ffffff' stroke-width='9' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
+
+  <!-- Встроенный manifest.json через data URI -->
+  <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22AnkiFlow%20%E2%80%94%20%D0%98%D0%BD%D1%82%D0%B5%D1%80%D0%B2%D0%B0%D0%BB%D1%8C%D0%BD%D0%BE%D0%B5%20%D0%BF%D0%BE%D0%B2%D1%82%D0%BE%D1%80%D0%B5%D0%BD%D0%B8%D0%B5%22%2C%22short_name%22%3A%22AnkiFlow%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%2309090b%22%2C%22theme_color%22%3A%22%236366f1%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22data%3Aimage%2Fsvg%2Bxml%2C%253Csvg%2520xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%2520viewBox%3D'0%25200%2520192%2520192'%253E%253Crect%2520width%3D'192'%2520height%3D'192'%2520rx%3D'44'%2520fill%3D'%25236366f1'%2F%253E%253Cpath%2520d%3D'M58%252096l26%252026%252050-50'%2520stroke%3D'%2523fff'%2520stroke-width%3D'16'%2520stroke-linecap%3D'round'%2520stroke-linejoin%3D'round'%2520fill%3D'none'%2F%253E%253C%2Fsvg%3E%22%2C%22sizes%22%3A%22192x192%22%2C%22type%22%3A%22image%2Fsvg%2Bxml%22%7D%5D%7D" />
+
+  <!-- Шрифт Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'] },
+          colors: {
+            accent: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Библиотеки для импорта .apkg (Anki Deck Package) и упаковки ZIP -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.min.js"></script>
+
+  <style>
+    html, body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overflow-x: hidden;
+    }
+
+    /* Учёт вырезов iPhone (Dynamic Island / Home Indicator) */
+    .safe-top { padding-top: env(safe-area-inset-top); }
+    .safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+    .toast-offset { top: calc(4.25rem + env(safe-area-inset-top)); }
+
+    /* Адаптивная высота контейнера сессии тренировки (исправляет 100vh на iOS Safari) */
+    .study-shell {
+      min-height: calc(100vh - 7.5rem);
+      min-height: calc(100dvh - 7.5rem);
+    }
+
+    /* Минимальная высота самой карточки (не сплющивается на iOS) */
+    .card-min-h {
+      min-height: 360px;
+      min-height: 52dvh;
+    }
+    @media (min-width: 640px) {
+      .card-min-h {
+        min-height: 400px;
+      }
+    }
+
+    /* 3D-переворот на базе CSS Grid: обе стороны в одной ячейке grid-area: 1 / 1.
+     * Устраняет баг iOS Safari со схлопыванием height: 100% внутри flex-контейнера
+     * и позволяет карточке естественно расти при длинном тексте без наложений. */
+    .perspective {
+      perspective: 1200px;
+      -webkit-perspective: 1200px;
+    }
+    .flip-card-inner {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      width: 100%;
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      transform-style: preserve-3d;
+      -webkit-transform-style: preserve-3d;
+    }
+    .flip-card-inner.is-flipped {
+      transform: rotateY(180deg);
+      -webkit-transform: rotateY(180deg);
+    }
+    .flip-face {
+      grid-area: 1 / 1;
+      width: 100%;
+      min-width: 0;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      transform: rotateY(0deg) translateZ(1px);
+      -webkit-transform: rotateY(0deg) translateZ(1px);
+      pointer-events: auto;
+    }
+    .flip-card-inner.is-flipped .flip-face-front {
+      pointer-events: none;
+    }
+    .flip-face-back {
+      transform: rotateY(180deg) translateZ(1px);
+      -webkit-transform: rotateY(180deg) translateZ(1px);
+      pointer-events: none;
+    }
+    .flip-card-inner.is-flipped .flip-face-back {
+      pointer-events: auto;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in { animation: fadeIn 0.22s ease-out forwards; }
+
+    /* Тонкие полосы прокрутки */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(161, 161, 170, 0.35); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(161, 161, 170, 0.55); }
+
+    /* Безопасный перенос длинных слов и inline-кода */
+    .md-content {
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .md-content code {
+      padding: 0.15em 0.4em;
+      border-radius: 0.375rem;
+      font-size: 0.88em;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: rgba(99, 102, 241, 0.12);
+      color: #4f46e5;
+    }
+    .dark .md-content code {
+      background: rgba(99, 102, 241, 0.2);
+      color: #a5b4fc;
+    }
+  </style>
+</head>
+<body class="bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 min-h-screen flex flex-col transition-colors duration-200 selection:bg-indigo-500/20">
+
+  <!-- ==================== ВЕРХНЯЯ ПАНЕЛЬ ==================== -->
+  <header class="sticky top-0 z-30 safe-top bg-white/80 dark:bg-zinc-950/80 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800/80">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
+      <!-- Логотип -->
+      <button type="button" onclick="goHome()" class="flex items-center gap-2.5 group focus:outline-none shrink-0">
+        <div class="w-8 h-8 rounded-xl bg-indigo-500 text-white flex items-center justify-center shadow-sm shadow-indigo-500/30 group-hover:scale-105 transition-transform">
+          <i data-lucide="layers" class="w-4 h-4"></i>
+        </div>
+        <span class="font-semibold tracking-tight text-base hidden sm:inline">AnkiFlow</span>
+      </button>
+
+      <!-- Переключатель режимов -->
+      <div class="flex items-center bg-zinc-100 dark:bg-zinc-900 p-1 rounded-xl border border-zinc-200/80 dark:border-zinc-800">
+        <button type="button" id="mode-btn-study" onclick="switchMode('study')" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-all">
+          <i data-lucide="graduation-cap" class="w-4 h-4"></i>
+          <span>Учить</span>
+        </button>
+        <button type="button" id="mode-btn-editor" onclick="switchMode('editor')" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-all">
+          <i data-lucide="layout-list" class="w-4 h-4"></i>
+          <span>Редактор</span>
+        </button>
+      </div>
+
+      <!-- Правые кнопки управления -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button type="button" onclick="openSettingsModal()" id="sync-status-btn" title="Статус синхронизации и настройки GitHub"
+          class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-colors bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+          <span id="sync-dot" class="w-2 h-2 rounded-full bg-zinc-400"></span>
+          <span id="sync-label" class="hidden md:inline">Не настроено</span>
+        </button>
+
+        <button type="button" onclick="toggleTheme()" title="Переключить тему"
+          class="p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors">
+          <i data-lucide="moon" class="w-4 h-4 dark:hidden"></i>
+          <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+        </button>
+
+        <button type="button" onclick="openSettingsModal()" title="Настройки GitHub"
+          class="p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== ОСНОВНОЙ КОНТЕНТ ==================== -->
+  <main id="app-root" class="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 safe-bottom"></main>
+
+  <!-- ==================== УВЕДОМЛЕНИЯ (TOAST) ==================== -->
+  <!-- Размещены сверху под шапкой, чтобы никогда не перекрывать кнопки оценок снизу -->
+  <div id="toast-container" class="fixed left-1/2 -translate-x-1/2 toast-offset z-50 flex flex-col gap-2 w-[92vw] max-w-sm pointer-events-none"></div>
+
+  <!-- ==================== МОДАЛЬНОЕ ОКНО: НАСТРОЙКИ GITHUB ==================== -->
+  <div id="settings-modal" onclick="if(event.target===this) closeSettingsModal()" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+    <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-fade-in">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
+        <div class="flex items-center gap-2">
+          <i data-lucide="github" class="w-5 h-5"></i>
+          <h2 class="font-semibold text-base">Синхронизация с GitHub</h2>
+        </div>
+        <button type="button" onclick="closeSettingsModal()" class="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+        <div id="modal-sync-banner" class="text-xs px-3 py-2.5 rounded-xl border bg-zinc-50 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700/80 text-zinc-600 dark:text-zinc-300"></div>
+        <div>
+          <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Personal Access Token (repo / contents: R&W)</label>
+          <input id="gh-token" type="password" placeholder="github_pat_... или ghp_..."
+            class="w-full px-3 py-2 rounded-xl text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Владелец (username)</label>
+            <input id="gh-owner" type="text" placeholder="timasherbakov20"
+              class="w-full px-3 py-2 rounded-xl text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Репозиторий</label>
+            <input id="gh-repo" type="text" placeholder="Anki_sync"
+              class="w-full px-3 py-2 rounded-xl text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Файл данных</label>
+            <input id="gh-path" type="text" value="anki-data.json" placeholder="anki-data.json"
+              class="w-full px-3 py-2 rounded-xl text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Папка с аудио</label>
+            <input id="gh-media-path" type="text" value="media" placeholder="media"
+              class="w-full px-3 py-2 rounded-xl text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+          </div>
+        </div>
+        <p class="text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 rounded-xl px-3 py-2">
+          Если аудиофайл (.mp3, .m4a, .wav, .ogg) отсутствует на устройстве, сайт автоматически подгрузит его из папки <code class="text-indigo-500">./media/</code> рядом с сайтом или из указанного GitHub-репозитория и сохранит в кэш браузера.
+        </p>
+        <label class="flex items-start gap-2.5 text-xs text-zinc-600 dark:text-zinc-300 cursor-pointer select-none">
+          <input id="gh-auto-upload-audio" type="checkbox" class="mt-0.5 rounded border-zinc-300 dark:border-zinc-700 text-indigo-500 focus:ring-indigo-500/40" />
+          <span>Автоматически начинать выгрузку аудио в GitHub сразу после импорта новой колоды <code>.apkg</code></span>
+        </label>
+        <div class="pt-1 flex flex-col gap-2">
+          <button type="button" onclick="saveGitHubConfig()" class="w-full py-2.5 rounded-xl text-sm font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 transition-opacity">Сохранить настройки</button>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="pullFromGitHub()" class="py-2.5 px-3 rounded-xl text-sm font-medium border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center gap-1.5 transition-colors">
+              <i data-lucide="download" class="w-4 h-4"></i><span>Pull</span>
+            </button>
+            <button type="button" onclick="pushToGitHub()" class="py-2.5 px-3 rounded-xl text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600 flex items-center justify-center gap-1.5 transition-colors">
+              <i data-lucide="upload" class="w-4 h-4"></i><span>Push</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== МОДАЛЬНОЕ ОКНО: НАСТРОЙКИ КОЛОДЫ (SM-2) ==================== -->
+  <div id="deck-settings-modal" onclick="if(event.target===this) closeDeckSettingsModal()" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+    <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-fade-in">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
+        <h2 class="font-semibold text-base">Параметры алгоритма SM-2</h2>
+        <button type="button" onclick="closeDeckSettingsModal()" class="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="deck-settings-body" class="p-5 space-y-3 max-h-[75vh] overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- ==================== МОДАЛЬНОЕ ОКНО: КАРТОЧКА ==================== -->
+  <div id="card-modal" onclick="if(event.target===this) closeCardModal()" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+    <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-fade-in">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
+        <h2 id="card-modal-title" class="font-semibold text-base">Новая карточка</h2>
+        <button type="button" onclick="closeCardModal()" class="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="card-form" onsubmit="submitCardForm(event)" class="p-5 space-y-4">
+        <input type="hidden" id="card-form-id" />
+        <div>
+          <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Лицевая сторона (Front) — поддержка **жирный**, *курсив*, `код`</label>
+          <textarea id="card-form-front" rows="3" required placeholder="Вопрос или термин..."
+            class="w-full px-3 py-2 rounded-xl text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"></textarea>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Обратная сторона (Back)</label>
+          <textarea id="card-form-back" rows="4" required placeholder="Ответ, перевод или пояснение..."
+            class="w-full px-3 py-2 rounded-xl text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeCardModal()" class="px-4 py-2 rounded-xl text-sm font-medium border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800">Отмена</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== ВСТРОЕННОЕ МОДАЛЬНОЕ ОКНО: ПОДТВЕРЖДЕНИЕ / ВВОД ==================== -->
+  <div id="dialog-modal" onclick="if(event.target===this) resolveDialog(null)" class="fixed inset-0 z-[60] hidden items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+    <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden animate-fade-in">
+      <div class="px-5 pt-5 pb-3">
+        <h3 id="dialog-title" class="font-semibold text-base">Подтверждение</h3>
+        <p id="dialog-message" class="text-sm text-zinc-500 dark:text-zinc-400 mt-1.5 leading-relaxed"></p>
+        <input id="dialog-input" type="text"
+          class="hidden mt-3 w-full px-3 py-2.5 rounded-xl text-sm bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+      </div>
+      <div class="px-5 pb-5 pt-2 flex justify-end gap-2">
+        <button id="dialog-cancel-btn" type="button" onclick="resolveDialog(null)"
+          class="px-4 py-2 rounded-xl text-sm font-medium border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800">Отмена</button>
+        <button id="dialog-ok-btn" type="button" onclick="confirmDialogOk()"
+          class="px-4 py-2 rounded-xl text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600">ОК</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== МОДАЛЬНОЕ ОКНО: ОТДЕЛЕНИЕ И ВЫГРУЗКА АУДИО (.MP3) ==================== -->
+  <div id="audio-upload-modal" onclick="if(event.target===this && !audioUploadState.running) closeAudioUploadModal()" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+    <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-fade-in">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
+        <div class="flex items-center gap-2">
+          <i data-lucide="music" class="w-5 h-5 text-indigo-500"></i>
+          <h2 class="font-semibold text-base">Аудио колоды → GitHub</h2>
+        </div>
+        <button type="button" id="audio-modal-close-x" onclick="handleAudioCancelOrClose()" class="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+        <!-- Сводка по извлечённым файлам -->
+        <div class="bg-zinc-50 dark:bg-zinc-950 border border-zinc-200/80 dark:border-zinc-800 rounded-xl p-3.5 space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span id="audio-modal-deck-name" class="text-sm font-semibold truncate">—</span>
+            <span id="audio-modal-source" class="text-[11px] px-2 py-0.5 rounded-full bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 shrink-0">.apkg</span>
+          </div>
+          <p id="audio-modal-summary" class="text-xs text-zinc-500 dark:text-zinc-400">Подготовка...</p>
+        </div>
+
+        <!-- Целевой репозиторий -->
+        <div id="audio-target-box" class="text-xs rounded-xl border px-3 py-2.5 flex items-start justify-between gap-2"></div>
+
+        <!-- Параметры фильтрации -->
+        <div class="space-y-2">
+          <label class="flex items-center gap-2.5 text-xs sm:text-sm text-zinc-700 dark:text-zinc-300 cursor-pointer select-none">
+            <input id="audio-only-mp3" type="checkbox" onchange="updateAudioUploadSummary()" class="rounded border-zinc-300 dark:border-zinc-700 text-indigo-500 focus:ring-indigo-500/40" />
+            <span>Отделять только файлы <strong>.mp3</strong></span>
+          </label>
+          <label class="flex items-center gap-2.5 text-xs sm:text-sm text-zinc-700 dark:text-zinc-300 cursor-pointer select-none">
+            <input id="audio-skip-existing" type="checkbox" checked class="rounded border-zinc-300 dark:border-zinc-700 text-indigo-500 focus:ring-indigo-500/40" />
+            <span>Пропускать файлы, которые уже есть в репозитории</span>
+          </label>
+        </div>
+
+        <!-- Прогресс загрузки -->
+        <div id="audio-progress-wrap" class="hidden space-y-2 pt-1">
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <span id="audio-progress-status" class="text-zinc-600 dark:text-zinc-300 truncate">Подготовка...</span>
+            <span id="audio-progress-percent" class="font-semibold text-indigo-600 dark:text-indigo-400 shrink-0">0%</span>
+          </div>
+          <div class="w-full h-2.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+            <div id="audio-progress-bar" class="h-full bg-indigo-500 rounded-full transition-all duration-150" style="width: 0%"></div>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400">
+            <span id="audio-stat-uploaded">Загружено: 0</span>
+            <span id="audio-stat-skipped">Пропущено: 0</span>
+            <span id="audio-stat-errors">Ошибок: 0</span>
+          </div>
+        </div>
+
+        <!-- Лог ошибок (появляется только при сбоях) -->
+        <div id="audio-error-log" class="hidden text-[11px] font-mono bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 rounded-xl p-2.5 max-h-28 overflow-y-auto space-y-1"></div>
+
+        <!-- Кнопки действий -->
+        <div class="flex flex-col gap-2 pt-1">
+          <button id="audio-upload-start-btn" type="button" onclick="startAudioGitHubUpload()"
+            class="w-full py-2.5 rounded-xl text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 transition-colors">
+            <i data-lucide="upload-cloud" class="w-4 h-4"></i>
+            <span>Загрузить в GitHub</span>
+          </button>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="audio-zip-btn" type="button" onclick="downloadAudioZip()"
+              class="py-2.5 px-3 rounded-xl text-xs sm:text-sm font-medium border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-50 flex items-center justify-center gap-1.5 transition-colors">
+              <i data-lucide="file-archive" class="w-4 h-4"></i>
+              <span>Скачать ZIP</span>
+            </button>
+            <button id="audio-cancel-btn" type="button" onclick="handleAudioCancelOrClose()"
+              class="py-2.5 px-3 rounded-xl text-xs sm:text-sm font-medium border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center gap-1.5 transition-colors">
+              <span>Оставить локально</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <input type="file" id="import-file-input" accept=".json,.apkg,application/json" class="hidden" onchange="handleImportFile(event)" />
+
+  <!-- ==================== JAVASCRIPT ==================== -->
+  <script>
+    /* ------------------------------------------------------------
+     * 1. КОНСТАНТЫ И СОСТОЯНИЕ ПРИЛОЖЕНИЯ
+     * ------------------------------------------------------------ */
+    const STORAGE_KEY_DATA = 'ankiflow_data_v1';
+    const STORAGE_KEY_GH = 'ankiflow_github_cfg_v1';
+    const STORAGE_KEY_SHA = 'ankiflow_github_sha_v1';
+    const STORAGE_KEY_THEME = 'ankiflow_theme_v1';
+
+    const DEFAULT_DECK_SETTINGS = {
+      learningSteps: [1, 10],
+      relearningSteps: [10],
+      graduatingInterval: 1,
+      easyInterval: 4,
+      startingEase: 2.5,
+      easyBonus: 1.3,
+      hardMultiplier: 1.2,
+      intervalModifier: 1.0,
+      newIntervalAfterLapse: 0.0
+    };
+
+    const MINUTE_MS = 60_000;
+    const DAY_MS = 86_400_000;
+
+    let appData = { updatedAt: 0, decks: [], cards: [] };
+    let ghConfig = {
+      token: '',
+      owner: '',
+      repo: '',
+      path: 'anki-data.json',
+      mediaPath: 'media',
+      autoUploadAudio: false
+    };
+    let fileSha = null;
+
+    // Кэш URL аудиофайлов и отслеживание отсутствующих файлов в текущей сессии
+    const sessionMediaUrls = new Map();
+    const missingMediaCache = new Set();
+    let activeAudio = null;
+    let playRequestSeq = 0;
+    let lastWorkingAudioSource = null;
+    let shownMissingAudioNotice = false;
+
+    let syncStatus = { state: 'idle', message: 'Не настроено' };
+    let currentMode = window.innerWidth >= 900 ? 'editor' : 'study';
+    let selectedDeckId = null;
+
+    let studyState = {
+      activeDeckId: null,
+      queue: [],
+      currentCardId: null,
+      flipped: false,
+      studyAhead: false,
+      reviewedCount: 0
+    };
+
+    let editorSearch = '';
+    let editorFilter = 'all';
+
+    // Состояние встроенного модального диалога (вместо alert/confirm/prompt)
+    let dialogResolver = null;
+    let dialogKind = 'confirm';
+
+    // Состояние выгрузки отделённых аудиофайлов в GitHub
+    let audioUploadState = {
+      deckName: '',
+      sourceLabel: '',
+      items: [], // [{ name, size, isMp3, fallbackBlob }]
+      running: false,
+      cancelled: false
+    };
+    const AUDIO_MAX_BLOB_BYTES = 50 * 1024 * 1024; // 50 МБ — безопасный предел для GitHub API
+    const AUDIO_UPLOAD_CONCURRENCY = 3;          // Параллельных загрузок blob (без риска rate-limit)
+    const AUDIO_COMMIT_BATCH_SIZE = 100;         // Файлов в одном атомарном коммите
+
+    /* ------------------------------------------------------------
+     * 2. INDEXEDDB ДЛЯ ЛОКАЛЬНОГО КЭША ОЗВУЧКИ
+     * ------------------------------------------------------------ */
+    const IDB_NAME = 'ankiflow_media_db';
+    const IDB_VERSION = 1;
+    const IDB_STORE = 'audio';
+    let mediaDbPromise = null;
+
+    function openMediaDB() {
+      if (mediaDbPromise) return mediaDbPromise;
+      mediaDbPromise = new Promise((resolve, reject) => {
+        if (!window.indexedDB) {
+          reject(new Error('IndexedDB не поддерживается'));
+          return;
+        }
+        const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      return mediaDbPromise;
+    }
+
+    async function saveMediaBlob(key, blob) {
+      try {
+        const db = await openMediaDB();
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(blob, key);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (err) {
+        console.warn('Ошибка сохранения аудио:', key, err);
+        return false;
+      }
+    }
+
+    async function getMediaBlob(key) {
+      try {
+        const db = await openMediaDB();
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).get(key);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => reject(req.error);
+        });
+      } catch (err) {
+        console.warn('Ошибка чтения аудио:', key, err);
+        return null;
+      }
+    }
+
+    async function getAllMediaKeys() {
+      try {
+        const db = await openMediaDB();
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).getAllKeys();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => reject(req.error);
+        });
+      } catch (err) {
+        console.warn('Ошибка получения списка аудио:', err);
+        return [];
+      }
+    }
+
+    async function deleteMediaKeys(keys) {
+      if (!keys || !keys.length) return;
+      try {
+        const db = await openMediaDB();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          const store = tx.objectStore(IDB_STORE);
+          for (const key of keys) {
+            store.delete(key);
+            const url = sessionMediaUrls.get(key);
+            if (url) {
+              URL.revokeObjectURL(url);
+              sessionMediaUrls.delete(key);
+            }
+          }
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (err) {
+        console.warn('Ошибка очистки аудио:', err);
+      }
+    }
+
+    /* ------------------------------------------------------------
+     * 3. ВСПОМОГАТЕЛЬНЫЕ УТИЛИТЫ
+     * ------------------------------------------------------------ */
+    function uid() {
+      return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    }
+
+    function safeCreateIcons() {
+      try {
+        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+          window.lucide.createIcons();
+        }
+      } catch (err) {
+        console.warn('Ошибка инициализации иконок:', err);
+      }
+    }
+
+    function utf8ToBase64(str) {
+      const bytes = new TextEncoder().encode(str);
+      const chunkSize = 0x8000;
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+      }
+      return btoa(binary);
+    }
+
+    function base64ToUtf8(b64) {
+      const clean = String(b64 || '').replace(/\s+/g, '');
+      const binary = atob(clean);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return new TextDecoder('utf-8').decode(bytes);
+    }
+
+    // Безопасное преобразование ArrayBuffer → Base64 чанками (без переполнения стека на больших файлах)
+    function arrayBufferToBase64(buffer) {
+      const bytes = new Uint8Array(buffer);
+      const chunkSize = 0x8000;
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+      }
+      return btoa(binary);
+    }
+
+    function encodeRepoPath(relPath) {
+      return String(relPath || '')
+        .replace(/^\/+|\/+$/g, '')
+        .split('/')
+        .filter(Boolean)
+        .map(encodeURIComponent)
+        .join('/');
+    }
+
+    function sanitizeMediaFilename(name) {
+      return String(name || '')
+        .replace(/\\/g, '/')
+        .replace(/^(\.\/|\/)+/, '')
+        .split('/')
+        .filter(seg => seg && seg !== '.' && seg !== '..')
+        .join('/');
+    }
+
+    function formatBytes(bytes) {
+      if (!bytes || bytes < 1024) return `${bytes || 0} Б`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} МБ`;
+    }
+
+    function escapeAttr(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    function renderMarkdown(raw) {
+      if (!raw) return '';
+      let s = String(raw)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+      // Временно изолируем inline-код, чтобы символы * внутри кода не форматировались
+      const codeBlocks = [];
+      s = s.replace(/`([^`]+)`/g, (_, code) => {
+        const idx = codeBlocks.length;
+        codeBlocks.push(`<code>${code}</code>`);
+        return `@@CODE_${idx}@@`;
+      });
+
+      s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+      s = s.replace(/\n/g, '<br />');
+      s = s.replace(/@@CODE_(\d+)@@/g, (_, idx) => codeBlocks[Number(idx)] || '');
+      return s;
+    }
+
+    function guessAudioMime(filename, fallbackType = '') {
+      const ext = String(filename || '').split('.').pop().toLowerCase();
+      const map = {
+        mp3: 'audio/mpeg',
+        m4a: 'audio/mp4',
+        aac: 'audio/aac',
+        wav: 'audio/wav',
+        ogg: 'audio/ogg',
+        oga: 'audio/ogg',
+        opus: 'audio/opus',
+        webm: 'audio/webm',
+        flac: 'audio/flac'
+      };
+      if (map[ext]) return map[ext];
+      if (fallbackType && fallbackType.startsWith('audio/')) return fallbackType;
+      return 'audio/mpeg';
+    }
+
+    function formatInterval(ms) {
+      const safeMs = Math.max(0, ms || 0);
+      const minutes = safeMs / MINUTE_MS;
+      if (minutes < 60) return `${Math.round(minutes * 10) / 10} мин`;
+      const hours = minutes / 60;
+      if (hours < 24) return `${Math.round(hours)} ч`;
+      const days = hours / 24;
+      if (days < 30) return `${Math.round(days)} дн`;
+      if (days < 365) return `${Math.round((days / 30) * 10) / 10} мес`;
+      return `${Math.round((days / 365) * 10) / 10} г`;
+    }
+
+    function formatDueShort(due) {
+      const now = Date.now();
+      return !due || due <= now ? 'Сейчас' : 'через ' + formatInterval(due - now);
+    }
+
+    function getStateBadge(state) {
+      const map = {
+        new: { label: 'Новая', cls: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' },
+        learning: { label: 'Обучение', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' },
+        review: { label: 'Повтор', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' },
+        relearning: { label: 'Переучивание', cls: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' }
+      };
+      const item = map[state] || map.new;
+      return `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap ${item.cls}">${item.label}</span>`;
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const el = document.createElement('div');
+      const colors = {
+        info: 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900',
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white'
+      };
+      el.className = `px-4 py-2.5 rounded-xl text-sm font-medium shadow-lg pointer-events-auto animate-fade-in text-center ${colors[type] || colors.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s';
+        setTimeout(() => el.remove(), 260);
+      }, 3200);
+    }
+
+    function sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    /* ------------------------------------------------------------
+     * 4. ВСТРОЕННЫЕ ДИАЛОГИ (ЗАМЕНА ALERT / CONFIRM / PROMPT)
+     * ------------------------------------------------------------ */
+    function showConfirmDialog({ title = 'Подтверждение', message = '', okText = 'Подтвердить', danger = false } = {}) {
+      return new Promise(resolve => {
+        if (dialogResolver) dialogResolver(null);
+        dialogKind = 'confirm';
+        dialogResolver = resolve;
+
+        document.getElementById('dialog-title').textContent = title;
+        document.getElementById('dialog-message').textContent = message;
+
+        const input = document.getElementById('dialog-input');
+        input.classList.add('hidden');
+        input.value = '';
+
+        const okBtn = document.getElementById('dialog-ok-btn');
+        okBtn.textContent = okText;
+        okBtn.className = danger
+          ? 'px-4 py-2 rounded-xl text-sm font-medium bg-rose-600 text-white hover:bg-rose-700'
+          : 'px-4 py-2 rounded-xl text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600';
+
+        const modal = document.getElementById('dialog-modal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      });
+    }
+
+    function showPromptDialog({ title = 'Введите значение', message = '', defaultValue = '', placeholder = '', okText = 'Сохранить' } = {}) {
+      return new Promise(resolve => {
+        if (dialogResolver) dialogResolver(null);
+        dialogKind = 'prompt';
+        dialogResolver = resolve;
+
+        document.getElementById('dialog-title').textContent = title;
+        document.getElementById('dialog-message').textContent = message;
+
+        const input = document.getElementById('dialog-input');
+        input.classList.remove('hidden');
+        input.value = defaultValue || '';
+        input.placeholder = placeholder || '';
+
+        const okBtn = document.getElementById('dialog-ok-btn');
+        okBtn.textContent = okText;
+        okBtn.className = 'px-4 py-2 rounded-xl text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600';
+
+        const modal = document.getElementById('dialog-modal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        setTimeout(() => {
+          input.focus();
+          input.select();
+        }, 60);
+      });
+    }
+
+    function confirmDialogOk() {
+      if (dialogKind === 'prompt') {
+        const val = document.getElementById('dialog-input').value;
+        resolveDialog(val);
+      } else {
+        resolveDialog(true);
+      }
+    }
+
+    function resolveDialog(result) {
+      const modal = document.getElementById('dialog-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      if (dialogResolver) {
+        const fn = dialogResolver;
+        dialogResolver = null;
+        fn(result === null ? (dialogKind === 'confirm' ? false : null) : result);
+      }
+    }
+
+    /* ------------------------------------------------------------
+     * 5. ПОДГРУЗКА И ВОСПРОИЗВЕДЕНИЕ АУДИО ИЗ РЕПОЗИТОРИЯ
+     * ------------------------------------------------------------ */
+    function stopActiveAudio() {
+      if (activeAudio) {
+        try {
+          activeAudio.pause();
+          activeAudio.currentTime = 0;
+        } catch (_) {}
+        activeAudio = null;
+      }
+    }
+
+    // Формируем упорядоченный список путей для поиска аудио (сначала сайт, затем GitHub)
+    function buildAudioSearchQueue(filename) {
+      const safeRel = sanitizeMediaFilename(filename);
+      if (!safeRel) return [];
+      const encodedFile = encodeRepoPath(safeRel);
+      const mediaFolder = (ghConfig.mediaPath || 'media').trim().replace(/^\/+|\/+$/g, '');
+      const candidates = [];
+
+      // 1. Локальные пути на самом сайте (GitHub Pages)
+      if (mediaFolder) {
+        candidates.push({ key: `site:${mediaFolder}`, type: 'site', url: `./${encodeRepoPath(mediaFolder)}/${encodedFile}` });
+      }
+      if (mediaFolder !== 'media') {
+        candidates.push({ key: 'site:media', type: 'site', url: `./media/${encodedFile}` });
+      }
+      if (mediaFolder !== 'audio') {
+        candidates.push({ key: 'site:audio', type: 'site', url: `./audio/${encodedFile}` });
+      }
+      candidates.push({ key: 'site:root', type: 'site', url: `./${encodedFile}` });
+
+      // 2. Указанный в настройках репозиторий GitHub (работает и для приватного репо с токеном)
+      if (ghConfig.owner && ghConfig.repo) {
+        const owner = encodeURIComponent(ghConfig.owner.trim());
+        const repo = encodeURIComponent(ghConfig.repo.trim());
+        const folderPart = mediaFolder ? `${encodeRepoPath(mediaFolder)}/` : '';
+        if (ghConfig.token) {
+          candidates.push({
+            key: 'gh:api-folder',
+            type: 'gh-api',
+            url: `https://api.github.com/repos/${owner}/${repo}/contents/${folderPart}${encodedFile}`
+          });
+          if (mediaFolder) {
+            candidates.push({
+              key: 'gh:api-root',
+              type: 'gh-api',
+              url: `https://api.github.com/repos/${owner}/${repo}/contents/${encodedFile}`
+            });
+          }
+        } else {
+          candidates.push({
+            key: 'gh:raw-folder',
+            type: 'gh-raw',
+            url: `https://raw.githubusercontent.com/${owner}/${repo}/HEAD/${folderPart}${encodedFile}`
+          });
+          if (mediaFolder) {
+            candidates.push({
+              key: 'gh:raw-root',
+              type: 'gh-raw',
+              url: `https://raw.githubusercontent.com/${owner}/${repo}/HEAD/${encodedFile}`
+            });
+          }
+        }
+      }
+
+      // Если уже знаем рабочий источник, переносим его в начало для экономии запросов
+      if (lastWorkingAudioSource) {
+        const idx = candidates.findIndex(c => c.key === lastWorkingAudioSource);
+        if (idx > 0) {
+          const [winner] = candidates.splice(idx, 1);
+          candidates.unshift(winner);
+        }
+      }
+      return candidates;
+    }
+
+    async function fetchAudioFromRepository(filename) {
+      if (missingMediaCache.has(filename)) return null;
+      const sources = buildAudioSearchQueue(filename);
+
+      for (const src of sources) {
+        try {
+          const headers = {};
+          if (src.type === 'gh-api' && ghConfig.token) {
+            headers['Authorization'] = `Bearer ${ghConfig.token.trim()}`;
+            headers['Accept'] = 'application/vnd.github.raw+json';
+          }
+          const res = await fetch(src.url, { headers, cache: 'default' });
+          if (!res.ok) continue;
+
+          const rawBlob = await res.blob();
+          if (!rawBlob || rawBlob.size === 0) continue;
+
+          // Защита от HTML-страниц 404 (например, на SPA-хостингах)
+          if (rawBlob.type && rawBlob.type.toLowerCase().includes('text/html')) continue;
+
+          const typedBlob = new Blob([rawBlob], { type: guessAudioMime(filename, rawBlob.type) });
+          lastWorkingAudioSource = src.key;
+          await saveMediaBlob(filename, typedBlob);
+          return typedBlob;
+        } catch (err) {
+          console.warn('Не удалось загрузить аудио:', src.key, filename, err);
+        }
+      }
+
+      missingMediaCache.add(filename);
+      return null;
+    }
+
+    async function playMedia(filename, event = null, isAuto = false) {
+      if (event) event.stopPropagation();
+      if (!filename) return;
+
+      const reqId = ++playRequestSeq;
+      stopActiveAudio();
+
+      let url = sessionMediaUrls.get(filename);
+      if (!url) {
+        let blob = await getMediaBlob(filename);
+        if (blob) {
+          // Убеждаемся, что MIME-тип задан корректно для iOS Safari
+          if (!blob.type || !blob.type.startsWith('audio/')) {
+            blob = new Blob([blob], { type: guessAudioMime(filename) });
+          }
+        } else {
+          blob = await fetchAudioFromRepository(filename);
+        }
+
+        if (reqId !== playRequestSeq) return; // Пользователь уже переключил карточку
+
+        if (!blob) {
+          if (!isAuto || !shownMissingAudioNotice) {
+            shownMissingAudioNotice = true;
+            showToast('Аудиофайл не найден ни локально, ни в репозитории', 'info');
+          }
+          return;
+        }
+
+        url = URL.createObjectURL(blob);
+        sessionMediaUrls.set(filename, url);
+      }
+
+      const audio = new Audio(url);
+      audio.preload = 'auto';
+      activeAudio = audio;
+      audio.play().catch(err => {
+        // Игнорируем автоблокировку воспроизведения браузером до первого тапа
+        if (!isAuto && err?.name !== 'AbortError') {
+          showToast('Не удалось воспроизвести аудио', 'info');
+        }
+      });
+    }
+
+    /* ------------------------------------------------------------
+     * 6. ОТДЕЛЕНИЕ АУДИО (.MP3) И ПАКЕТНАЯ ВЫГРУЗКА В GITHUB (GIT DATA API)
+     * ------------------------------------------------------------ */
+    // HTTP-запрос к GitHub API с автоматическим повтором при rate-limit (429/403) и 5xx
+    async function githubApiRequest(url, token, options = {}, maxRetries = 3) {
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        if (audioUploadState.cancelled) throw new Error('CANCELLED');
+        const headers = {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/vnd.github+json',
+          ...(options.headers || {})
+        };
+        const res = await fetch(url, { ...options, headers });
+        if (res.ok) return res;
+
+        const isRateLimit = res.status === 429 || (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0');
+        const isRetryable = isRateLimit || res.status === 502 || res.status === 503 || res.status === 504;
+
+        if (isRetryable && attempt < maxRetries) {
+          const retryAfterSec = parseInt(res.headers.get('retry-after') || '0', 10);
+          const delayMs = retryAfterSec > 0 ? retryAfterSec * 1000 : 1500 * Math.pow(2, attempt);
+          await sleep(delayMs);
+          continue;
+        }
+
+        const errText = await res.text().catch(() => '');
+        let detail = errText.slice(0, 140);
+        try {
+          const jsonErr = JSON.parse(errText);
+          if (jsonErr?.message) detail = jsonErr.message;
+        } catch (_) {}
+        const err = new Error(`HTTP ${res.status}: ${detail}`);
+        err.status = res.status;
+        throw err;
+      }
+    }
+
+    // Получение основной ветки, последнего коммита и SHA корневого дерева репозитория
+    async function getRepoHeadAndTree(owner, repo, token) {
+      const repoRes = await githubApiRequest(
+        `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+        token,
+        { cache: 'no-store' }
+      );
+      const repoJson = await repoRes.json();
+      const branch = repoJson.default_branch || 'main';
+
+      try {
+        const refRes = await githubApiRequest(
+          `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/${encodeRepoPath(branch)}`,
+          token,
+          { cache: 'no-store' }
+        );
+        const refJson = await refRes.json();
+        const commitSha = refJson.object?.sha;
+        const commitRes = await githubApiRequest(
+          `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/commits/${commitSha}`,
+          token,
+          { cache: 'no-store' }
+        );
+        const commitJson = await commitRes.json();
+        return { branch, commitSha, baseTreeSha: commitJson.tree?.sha, empty: false };
+      } catch (err) {
+        // Новый полностью пустой репозиторий ещё не имеет ветки и коммитов
+        if (err.status === 404 || err.status === 409) {
+          return { branch, commitSha: null, baseTreeSha: null, empty: true };
+        }
+        throw err;
+      }
+    }
+
+    // Получение списка имён файлов, уже лежащих в целевой папке mediaPath
+    async function getExistingFolderFiles(owner, repo, token, baseTreeSha, folderPath) {
+      const existing = new Set();
+      if (!baseTreeSha) return existing;
+
+      try {
+        let currentTreeSha = baseTreeSha;
+        const parts = folderPath ? folderPath.split('/').filter(Boolean) : [];
+
+        for (const seg of parts) {
+          const treeRes = await githubApiRequest(
+            `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${currentTreeSha}`,
+            token,
+            { cache: 'no-store' }
+          );
+          const treeJson = await treeRes.json();
+          const dir = (treeJson.tree || []).find(item => item.type === 'tree' && item.path === seg);
+          if (!dir) return existing;
+          currentTreeSha = dir.sha;
+        }
+
+        const folderRes = await githubApiRequest(
+          `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${currentTreeSha}`,
+          token,
+          { cache: 'no-store' }
+        );
+        const folderJson = await folderRes.json();
+        for (const entry of (folderJson.tree || [])) {
+          if (entry.type === 'blob') existing.add(entry.path);
+        }
+      } catch (err) {
+        console.warn('Не удалось проверить существующие файлы в папке:', err);
+      }
+      return existing;
+    }
+
+    // Создание одного атомарного коммита для пачки загруженных blob-объектов
+    async function commitAudioBatch({ owner, repo, token, branch, parentSha, baseTreeSha, folderPath, blobsToCommit, message }) {
+      const tree = blobsToCommit.map(({ name, sha }) => ({
+        path: folderPath ? `${folderPath}/${name}` : name,
+        mode: '100644',
+        type: 'blob',
+        sha
+      }));
+
+      const newTreeRes = await githubApiRequest(
+        `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees`,
+        token,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ base_tree: baseTreeSha, tree })
+        }
+      );
+      const newTree = await newTreeRes.json();
+
+      const newCommitRes = await githubApiRequest(
+        `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/commits`,
+        token,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message, tree: newTree.sha, parents: [parentSha] })
+        }
+      );
+      const newCommit = await newCommitRes.json();
+
+      await githubApiRequest(
+        `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/refs/heads/${encodeRepoPath(branch)}`,
+        token,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sha: newCommit.sha, force: false })
+        }
+      );
+
+      return { commitSha: newCommit.sha, treeSha: newTree.sha };
+    }
+
+    function getFilteredAudioItems() {
+      const onlyMp3 = document.getElementById('audio-only-mp3')?.checked;
+      return onlyMp3 ? audioUploadState.items.filter(i => i.isMp3) : audioUploadState.items;
+    }
+
+    function updateAudioUploadSummary() {
+      const total = audioUploadState.items.length;
+      const mp3Count = audioUploadState.items.filter(i => i.isMp3).length;
+      const otherCount = total - mp3Count;
+      const filtered = getFilteredAudioItems();
+      const filteredBytes = filtered.reduce((acc, i) => acc + (i.size || 0), 0);
+
+      const summaryEl = document.getElementById('audio-modal-summary');
+      if (summaryEl) {
+        const extra = otherCount > 0 ? ` · прочих аудио: ${otherCount}` : '';
+        summaryEl.textContent = `Найдено: ${mp3Count} .mp3${extra} · к выгрузке: ${filtered.length} (${formatBytes(filteredBytes)})`;
+      }
+
+      const startBtn = document.getElementById('audio-upload-start-btn');
+      const zipBtn = document.getElementById('audio-zip-btn');
+      if (!audioUploadState.running) {
+        if (startBtn) startBtn.disabled = filtered.length === 0;
+        if (zipBtn) zipBtn.disabled = filtered.length === 0;
+      }
+    }
+
+    function renderAudioTargetBox() {
+      const box = document.getElementById('audio-target-box');
+      if (!box) return;
+      const hasCfg = !!(ghConfig.token && ghConfig.owner && ghConfig.repo);
+      const folder = (ghConfig.mediaPath || 'media').trim().replace(/^\/+|\/+$/g, '') || 'media';
+
+      if (hasCfg) {
+        box.className = 'text-xs rounded-xl border px-3 py-2.5 flex items-start justify-between gap-2 bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60 text-emerald-800 dark:text-emerald-200';
+        box.innerHTML = `
+          <div class="min-w-0">
+            <div class="font-medium">Целевая папка в репозитории:</div>
+            <div class="font-mono text-[11px] truncate mt-0.5">${escapeAttr(ghConfig.owner)}/${escapeAttr(ghConfig.repo)}/${escapeAttr(folder)}/</div>
+          </div>
+          <button type="button" onclick="closeAudioUploadModal(); openSettingsModal();" class="text-[11px] underline shrink-0 hover:opacity-80">Изменить</button>
+        `;
+      } else {
+        box.className = 'text-xs rounded-xl border px-3 py-2.5 flex items-start justify-between gap-2 bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-200';
+        box.innerHTML = `
+          <div>GitHub-токен не настроен. Вы можете скачать отделённые файлы как ZIP или указать токен для автозагрузки.</div>
+          <button type="button" onclick="closeAudioUploadModal(); openSettingsModal();" class="text-[11px] font-semibold underline shrink-0">Настроить</button>
+        `;
+      }
+    }
+
+    function setAudioModalRunning(running) {
+      audioUploadState.running = running;
+      const startBtn = document.getElementById('audio-upload-start-btn');
+      const zipBtn = document.getElementById('audio-zip-btn');
+      const cancelBtn = document.getElementById('audio-cancel-btn');
+      const onlyMp3Cb = document.getElementById('audio-only-mp3');
+      const skipCb = document.getElementById('audio-skip-existing');
+
+      if (onlyMp3Cb) onlyMp3Cb.disabled = running;
+      if (skipCb) skipCb.disabled = running;
+      if (startBtn) startBtn.disabled = running || getFilteredAudioItems().length === 0;
+      if (zipBtn) zipBtn.disabled = running || getFilteredAudioItems().length === 0;
+
+      if (cancelBtn) {
+        cancelBtn.disabled = false;
+        cancelBtn.innerHTML = running ? '<span>Остановить</span>' : '<span>Закрыть</span>';
+      }
+    }
+
+    function appendAudioError(msg) {
+      const box = document.getElementById('audio-error-log');
+      if (!box) return;
+      box.classList.remove('hidden');
+      const line = document.createElement('div');
+      line.textContent = msg;
+      box.appendChild(line);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function openAudioUploadModal({ deckName, items, sourceLabel = '.apkg', autoStart = false }) {
+      audioUploadState = {
+        deckName: deckName || 'Колода',
+        sourceLabel,
+        items: items || [],
+        running: false,
+        cancelled: false
+      };
+
+      document.getElementById('audio-modal-deck-name').textContent = audioUploadState.deckName;
+      document.getElementById('audio-modal-source').textContent = sourceLabel;
+      document.getElementById('audio-only-mp3').checked = false;
+      document.getElementById('audio-skip-existing').checked = true;
+      document.getElementById('audio-progress-wrap').classList.add('hidden');
+      document.getElementById('audio-progress-bar').style.width = '0%';
+      document.getElementById('audio-progress-percent').textContent = '0%';
+      document.getElementById('audio-error-log').classList.add('hidden');
+      document.getElementById('audio-error-log').innerHTML = '';
+      document.getElementById('audio-cancel-btn').innerHTML = '<span>Оставить локально</span>';
+
+      renderAudioTargetBox();
+      updateAudioUploadSummary();
+
+      const modal = document.getElementById('audio-upload-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      safeCreateIcons();
+
+      if (autoStart && ghConfig.token && ghConfig.owner && ghConfig.repo && audioUploadState.items.length > 0) {
+        startAudioGitHubUpload();
+      }
+    }
+
+    function closeAudioUploadModal() {
+      if (audioUploadState.running) return;
+      const modal = document.getElementById('audio-upload-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      audioUploadState.items = [];
+    }
+
+    function handleAudioCancelOrClose() {
+      if (audioUploadState.running) {
+        audioUploadState.cancelled = true;
+        const cancelBtn = document.getElementById('audio-cancel-btn');
+        if (cancelBtn) {
+          cancelBtn.disabled = true;
+          cancelBtn.innerHTML = '<span>Остановка...</span>';
+        }
+        document.getElementById('audio-progress-status').textContent = 'Останавливаем и сохраняем уже загруженную пачку...';
+      } else {
+        closeAudioUploadModal();
+      }
+    }
+
+    async function readAudioItemBlob(item) {
+      if (item.fallbackBlob) return item.fallbackBlob;
+      const fromIdb = await getMediaBlob(item.name);
+      if (fromIdb) return fromIdb;
+      return null;
+    }
+
+    // Основной сценарий пакетной загрузки аудио в GitHub (один коммит на пачку файлов)
+    async function startAudioGitHubUpload() {
+      if (audioUploadState.running) return;
+      if (!ghConfig.token || !ghConfig.owner || !ghConfig.repo) {
+        showToast('Сначала заполните Token, владельца и репозиторий в настройках', 'error');
+        closeAudioUploadModal();
+        openSettingsModal();
+        return;
+      }
+
+      const items = getFilteredAudioItems();
+      if (!items.length) {
+        showToast('Нет файлов для загрузки', 'info');
+        return;
+      }
+
+      const owner = ghConfig.owner.trim();
+      const repo = ghConfig.repo.trim();
+      const token = ghConfig.token.trim();
+      const folderPath = (ghConfig.mediaPath || 'media').trim().replace(/^\/+|\/+$/g, '');
+      const skipExisting = document.getElementById('audio-skip-existing').checked;
+
+      audioUploadState.cancelled = false;
+      setAudioModalRunning(true);
+
+      const progWrap = document.getElementById('audio-progress-wrap');
+      const statusEl = document.getElementById('audio-progress-status');
+      const pctEl = document.getElementById('audio-progress-percent');
+      const barEl = document.getElementById('audio-progress-bar');
+      const statUp = document.getElementById('audio-stat-uploaded');
+      const statSkip = document.getElementById('audio-stat-skipped');
+      const statErr = document.getElementById('audio-stat-errors');
+      const errBox = document.getElementById('audio-error-log');
+
+      progWrap.classList.remove('hidden');
+      errBox.classList.add('hidden');
+      errBox.innerHTML = '';
+
+      let uploadedCount = 0;
+      let skippedCount = 0;
+      let errorCount = 0;
+
+      const updateCounters = (processed, totalToProcess) => {
+        const pct = totalToProcess > 0 ? Math.min(100, Math.round((processed / totalToProcess) * 100)) : 100;
+        barEl.style.width = `${pct}%`;
+        pctEl.textContent = `${pct}%`;
+        statUp.textContent = `Загружено: ${uploadedCount}`;
+        statSkip.textContent = `Пропущено: ${skippedCount}`;
+        statErr.textContent = `Ошибок: ${errorCount}`;
+      };
+
+      try {
+        statusEl.textContent = 'Подключение к репозиторию...';
+        let repoState = await getRepoHeadAndTree(owner, repo, token);
+
+        let queue = items.map(item => ({ ...item, safeName: sanitizeMediaFilename(item.name) }))
+          .filter(item => {
+            if (!item.safeName) {
+              errorCount++;
+              appendAudioError(`Пропущено некорректное имя: ${item.name}`);
+              return false;
+            }
+            return true;
+          });
+
+        if (skipExisting && !repoState.empty && queue.length > 0) {
+          statusEl.textContent = `Проверка существующих файлов в ${folderPath || 'корне'}...`;
+          const existingSet = await getExistingFolderFiles(owner, repo, token, repoState.baseTreeSha, folderPath);
+          const filteredQueue = [];
+          for (const item of queue) {
+            if (existingSet.has(item.safeName)) {
+              skippedCount++;
+            } else {
+              filteredQueue.push(item);
+            }
+          }
+          queue = filteredQueue;
+        }
+
+        const totalToProcess = queue.length;
+        updateCounters(0, totalToProcess);
+
+        if (totalToProcess === 0) {
+          statusEl.textContent = `Все файлы (${skippedCount}) уже есть в репозитории.`;
+          showToast('Все аудиофайлы уже загружены в репозиторий', 'success');
+          return;
+        }
+
+        // Если репозиторий абсолютно пуст — инициализируем его первым файлом через Contents API
+        if (repoState.empty) {
+          const first = queue.shift();
+          statusEl.textContent = `Инициализация репозитория: ${first.safeName}`;
+          const firstBlob = await readAudioItemBlob(first);
+          if (!firstBlob) {
+            errorCount++;
+            appendAudioError(`${first.name}: файл не найден локально`);
+          } else {
+            const firstBuf = await firstBlob.arrayBuffer();
+            const firstPath = folderPath ? `${folderPath}/${first.safeName}` : first.safeName;
+            await githubApiRequest(
+              `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodeRepoPath(firstPath)}`,
+              token,
+              {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  message: `AnkiFlow: init media (${first.safeName})`,
+                  content: arrayBufferToBase64(firstBuf)
+                })
+              }
+            );
+            uploadedCount++;
+            missingMediaCache.delete(first.name);
+            repoState = await getRepoHeadAndTree(owner, repo, token);
+          }
+          updateCounters(uploadedCount + errorCount, totalToProcess);
+        }
+
+        // Выгрузка пачками по AUDIO_COMMIT_BATCH_SIZE файлов в одном коммите
+        let processed = uploadedCount + errorCount;
+        for (let offset = 0; offset < queue.length; offset += AUDIO_COMMIT_BATCH_SIZE) {
+          if (audioUploadState.cancelled) break;
+          const batch = queue.slice(offset, offset + AUDIO_COMMIT_BATCH_SIZE);
+          const blobsToCommit = [];
+          let cursor = 0;
+
+          const worker = async () => {
+            while (cursor < batch.length && !audioUploadState.cancelled) {
+              const item = batch[cursor++];
+              statusEl.textContent = `Загрузка ${processed + 1} / ${totalToProcess}: ${item.safeName}`;
+              try {
+                const blob = await readAudioItemBlob(item);
+                if (!blob) throw new Error('Файл не найден в локальном хранилище');
+                if (blob.size > AUDIO_MAX_BLOB_BYTES) throw new Error(`Слишком большой файл (${formatBytes(blob.size)})`);
+                const buf = await blob.arrayBuffer();
+                const b64 = arrayBufferToBase64(buf);
+
+                const blobRes = await githubApiRequest(
+                  `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/blobs`,
+                  token,
+                  {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ content: b64, encoding: 'base64' })
+                  }
+                );
+                const blobJson = await blobRes.json();
+                blobsToCommit.push({ name: item.safeName, origName: item.name, sha: blobJson.sha });
+              } catch (err) {
+                if (err.message === 'CANCELLED') return;
+                errorCount++;
+                appendAudioError(`${item.name}: ${err.message}`);
+                if (err.status === 401 || err.status === 403) {
+                  audioUploadState.cancelled = true;
+                  return;
+                }
+              } finally {
+                if (!audioUploadState.cancelled) {
+                  processed++;
+                  updateCounters(processed, totalToProcess);
+                }
+              }
+            }
+          };
+
+          const workers = Array.from({ length: Math.min(AUDIO_UPLOAD_CONCURRENCY, batch.length) }, () => worker());
+          await Promise.all(workers);
+
+          if (blobsToCommit.length > 0 && !repoState.empty) {
+            statusEl.textContent = `Создание коммита (${blobsToCommit.length} файлов)...`;
+            const commitMsg = `AnkiFlow media: ${audioUploadState.deckName} (+${blobsToCommit.length} audio)`;
+            const nextRef = await commitAudioBatch({
+              owner,
+              repo,
+              token,
+              branch: repoState.branch,
+              parentSha: repoState.commitSha,
+              baseTreeSha: repoState.baseTreeSha,
+              folderPath,
+              blobsToCommit,
+              message: commitMsg
+            });
+            repoState.commitSha = nextRef.commitSha;
+            repoState.baseTreeSha = nextRef.treeSha;
+            uploadedCount += blobsToCommit.length;
+            for (const entry of blobsToCommit) {
+              missingMediaCache.delete(entry.origName);
+            }
+            updateCounters(Math.min(processed, totalToProcess), totalToProcess);
+          }
+        }
+
+        lastWorkingAudioSource = null;
+        shownMissingAudioNotice = false;
+
+        if (audioUploadState.cancelled) {
+          statusEl.textContent = `Остановлено. Загружено: ${uploadedCount}, ошибок: ${errorCount}`;
+          showToast(`Выгрузка остановлена (сохранено: ${uploadedCount})`, 'info');
+        } else {
+          statusEl.textContent = `Готово! Загружено: ${uploadedCount}, пропущено: ${skippedCount}`;
+          barEl.style.width = '100%';
+          pctEl.textContent = '100%';
+          showToast(
+            `Аудио выгружено: ${uploadedCount}${skippedCount ? ` · пропущено: ${skippedCount}` : ''}${errorCount ? ` · ошибок: ${errorCount}` : ''}`,
+            errorCount ? 'info' : 'success'
+          );
+        }
+      } catch (err) {
+        if (err.message !== 'CANCELLED') {
+          const hint = err.status === 422
+            ? 'Репозиторий обновился параллельно — повторите запуск (готовые файлы пропустятся).'
+            : err.message;
+          statusEl.textContent = `Ошибка: ${hint}`;
+          appendAudioError(hint);
+          showToast(`Ошибка выгрузки: ${hint}`, 'error');
+        }
+      } finally {
+        audioUploadState.cancelled = false;
+        setAudioModalRunning(false);
+      }
+    }
+
+    // Сохранение отделённых аудиофайлов одним ZIP-архивом (STORE для скорости на iPhone)
+    async function downloadAudioZip() {
+      if (audioUploadState.running) return;
+      if (typeof JSZip === 'undefined') {
+        showToast('Библиотека JSZip ещё не загружена', 'error');
+        return;
+      }
+      const items = getFilteredAudioItems();
+      if (!items.length) return;
+
+      const progWrap = document.getElementById('audio-progress-wrap');
+      const statusEl = document.getElementById('audio-progress-status');
+      const pctEl = document.getElementById('audio-progress-percent');
+      const barEl = document.getElementById('audio-progress-bar');
+      const folderPath = (ghConfig.mediaPath || 'media').trim().replace(/^\/+|\/+$/g, '') || 'media';
+
+      progWrap.classList.remove('hidden');
+      setAudioModalRunning(true);
+
+      try {
+        const zip = new JSZip();
+        const folder = zip.folder(folderPath);
+        let packed = 0;
+
+        for (let i = 0; i < items.length; i++) {
+          if (audioUploadState.cancelled) break;
+          const item = items[i];
+          const blob = await readAudioItemBlob(item);
+          if (blob) {
+            folder.file(sanitizeMediaFilename(item.name) || item.name, blob);
+            packed++;
+          }
+          const pct = Math.round(((i + 1) / items.length) * 80);
+          barEl.style.width = `${pct}%`;
+          pctEl.textContent = `${pct}%`;
+          statusEl.textContent = `Сборка ZIP: ${i + 1} / ${items.length}`;
+        }
+
+        if (audioUploadState.cancelled || packed === 0) {
+          statusEl.textContent = audioUploadState.cancelled ? 'Сборка ZIP отменена' : 'Файлы не найдены локально';
+          return;
+        }
+
+        statusEl.textContent = 'Формирование архива...';
+        const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+        barEl.style.width = '100%';
+        pctEl.textContent = '100%';
+        statusEl.textContent = `ZIP готов: ${packed} файлов (${formatBytes(zipBlob.size)})`;
+
+        const safeDeck = (audioUploadState.deckName || 'deck').replace(/[^a-zA-Z0-9а-яА-ЯёЁ_-]+/g, '_').slice(0, 40);
+        const url = URL.createObjectURL(zipBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${folderPath}-${safeDeck}.zip`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        showToast(`ZIP скачан (${packed} аудиофайлов)`, 'success');
+      } catch (err) {
+        statusEl.textContent = `Ошибка сборки ZIP: ${err.message}`;
+        showToast(`Ошибка ZIP: ${err.message}`, 'error');
+      } finally {
+        audioUploadState.cancelled = false;
+        setAudioModalRunning(false);
+      }
+    }
+
+    // Открытие окна выгрузки для уже импортированной колоды (или всех локальных аудиофайлов)
+    async function openAudioManagerForDeck(deckId = null) {
+      let keys = [];
+      let deckName = 'Все локальные аудиофайлы';
+      let sourceLabel = 'Кэш';
+
+      if (deckId) {
+        const deck = appData.decks.find(d => d.id === deckId);
+        const deckCards = appData.cards.filter(c => c.deckId === deckId);
+        const refNames = new Set();
+        for (const c of deckCards) {
+          if (c.frontAudio) refNames.add(c.frontAudio);
+          if (c.backAudio) refNames.add(c.backAudio);
+        }
+        if (refNames.size > 0) {
+          keys = [...refNames];
+          deckName = deck?.name || 'Колода';
+          sourceLabel = 'Колода';
+        }
+      }
+
+      if (!keys.length) {
+        keys = await getAllMediaKeys();
+      }
+
+      if (!keys.length) {
+        showToast('Локально сохранённых аудиофайлов пока нет', 'info');
+        return;
+      }
+
+      const items = [];
+      for (const name of keys) {
+        const blob = await getMediaBlob(name);
+        if (blob) {
+          items.push({
+            name,
+            size: blob.size || 0,
+            isMp3: /\.mp3$/i.test(name),
+            fallbackBlob: null
+          });
+        }
+      }
+
+      if (!items.length) {
+        showToast('Аудиофайлы этой колоды отсутствуют в локальном кэше браузера', 'info');
+        return;
+      }
+
+      openAudioUploadModal({ deckName, items, sourceLabel, autoStart: false });
+    }
+
+    /* ------------------------------------------------------------
+     * 7. АЛГОРИТМ ИНТЕРВАЛЬНОГО ПОВТОРЕНИЯ SM-2
+     * ------------------------------------------------------------ */
+    function applyFuzz(days) {
+      if (days < 3) return days;
+      let delta = 0;
+      if (days < 7) {
+        delta = Math.floor(Math.random() * 3) - 1;
+      } else if (days < 30) {
+        const range = Math.max(2, Math.round(days * 0.15));
+        delta = Math.floor(Math.random() * (range * 2 + 1)) - range;
+      } else {
+        const range = Math.max(4, Math.round(days * 0.05));
+        delta = Math.floor(Math.random() * (range * 2 + 1)) - range;
+      }
+      return Math.max(1, days + delta);
+    }
+
+    function computeSM2(card, rating, deckSettings, now = Date.now(), withFuzz = true) {
+      const cfg = { ...DEFAULT_DECK_SETTINGS, ...(deckSettings || {}) };
+      const learningSteps = (Array.isArray(cfg.learningSteps) && cfg.learningSteps.length) ? cfg.learningSteps : [1, 10];
+      const relearningSteps = (Array.isArray(cfg.relearningSteps) && cfg.relearningSteps.length) ? cfg.relearningSteps : [10];
+      const next = { ...card };
+      let previewMs = MINUTE_MS;
+
+      if (next.state === 'new' || next.state === 'learning') {
+        const stepIdx = Math.min(next.stepIndex || 0, learningSteps.length - 1);
+        if (rating === 1) {
+          next.stepIndex = 0;
+          next.state = 'learning';
+          previewMs = learningSteps[0] * MINUTE_MS;
+          next.due = now + previewMs;
+        } else if (rating === 2) {
+          const intervalMin = (stepIdx === 0 && learningSteps.length > 1)
+            ? (learningSteps[0] + learningSteps[1]) / 2
+            : learningSteps[stepIdx];
+          next.state = 'learning';
+          previewMs = intervalMin * MINUTE_MS;
+          next.due = now + previewMs;
+        } else if (rating === 3) {
+          if (stepIdx + 1 < learningSteps.length) {
+            next.stepIndex = stepIdx + 1;
+            next.state = 'learning';
+            previewMs = learningSteps[next.stepIndex] * MINUTE_MS;
+            next.due = now + previewMs;
+          } else {
+            next.state = 'review';
+            next.interval = cfg.graduatingInterval;
+            next.reps = (next.reps || 0) + 1;
+            previewMs = next.interval * DAY_MS;
+            next.due = now + previewMs;
+          }
+        } else if (rating === 4) {
+          next.state = 'review';
+          next.interval = cfg.easyInterval;
+          next.reps = (next.reps || 0) + 1;
+          previewMs = next.interval * DAY_MS;
+          next.due = now + previewMs;
+        }
+      } else if (next.state === 'review') {
+        const overdueDays = Math.max(0, (now - (next.due || now)) / DAY_MS);
+        const curInterval = Math.max(1, next.interval || 1);
+        const curEase = Math.max(1.3, next.ease || cfg.startingEase);
+
+        if (rating === 1) {
+          next.lapses = (next.lapses || 0) + 1;
+          next.ease = Math.max(1.3, Number((curEase - 0.20).toFixed(4)));
+          next.interval = Math.max(1, Math.round(curInterval * cfg.newIntervalAfterLapse));
+          next.state = 'relearning';
+          next.stepIndex = 0;
+          previewMs = relearningSteps[0] * MINUTE_MS;
+          next.due = now + previewMs;
+        } else if (rating === 2) {
+          next.ease = Math.max(1.3, Number((curEase - 0.15).toFixed(4)));
+          const nextInterval = Math.max(curInterval + 1, Math.round(curInterval * cfg.hardMultiplier * cfg.intervalModifier));
+          next.interval = nextInterval;
+          next.reps = (next.reps || 0) + 1;
+          const finalDays = withFuzz ? applyFuzz(nextInterval) : nextInterval;
+          previewMs = nextInterval * DAY_MS;
+          next.due = now + finalDays * DAY_MS;
+        } else if (rating === 3) {
+          const nextInterval = Math.max(curInterval + 1, Math.round((curInterval + overdueDays / 2) * curEase * cfg.intervalModifier));
+          next.interval = nextInterval;
+          next.reps = (next.reps || 0) + 1;
+          const finalDays = withFuzz ? applyFuzz(nextInterval) : nextInterval;
+          previewMs = nextInterval * DAY_MS;
+          next.due = now + finalDays * DAY_MS;
+        } else if (rating === 4) {
+          const newEase = Number((curEase + 0.15).toFixed(4));
+          next.ease = newEase;
+          const nextInterval = Math.max(curInterval + 1, Math.round((curInterval + overdueDays) * newEase * cfg.easyBonus * cfg.intervalModifier));
+          next.interval = nextInterval;
+          next.reps = (next.reps || 0) + 1;
+          const finalDays = withFuzz ? applyFuzz(nextInterval) : nextInterval;
+          previewMs = nextInterval * DAY_MS;
+          next.due = now + finalDays * DAY_MS;
+        }
+      } else if (next.state === 'relearning') {
+        const stepIdx = Math.min(next.stepIndex || 0, relearningSteps.length - 1);
+        if (rating === 1) {
+          next.stepIndex = 0;
+          previewMs = relearningSteps[0] * MINUTE_MS;
+          next.due = now + previewMs;
+        } else if (rating === 2) {
+          previewMs = relearningSteps[stepIdx] * MINUTE_MS;
+          next.due = now + previewMs;
+        } else if (rating === 3) {
+          if (stepIdx + 1 < relearningSteps.length) {
+            next.stepIndex = stepIdx + 1;
+            previewMs = relearningSteps[next.stepIndex] * MINUTE_MS;
+            next.due = now + previewMs;
+          } else {
+            next.state = 'review';
+            previewMs = Math.max(1, next.interval || 1) * DAY_MS;
+            next.due = now + previewMs;
+          }
+        } else if (rating === 4) {
+          next.state = 'review';
+          next.interval = Math.max(1, (next.interval || 1) + 1);
+          previewMs = next.interval * DAY_MS;
+          next.due = now + previewMs;
+        }
+      }
+      return { card: next, previewMs };
+    }
+
+    /* ------------------------------------------------------------
+     * 8. ДАННЫЕ, ОБЩАЯ БИБЛИОТЕКА (LIBRARY.JSON) И GITHUB SYNC
+     * ------------------------------------------------------------ */
+    function createSeedData() {
+      const now = Date.now();
+      return {
+        updatedAt: now,
+        decks: [
+          { id: 'deck-english', name: 'Английские слова (B2–C1)', pinned: false, settings: { ...DEFAULT_DECK_SETTINGS } },
+          { id: 'deck-js', name: 'Основы JavaScript', pinned: false, settings: { ...DEFAULT_DECK_SETTINGS } }
+        ],
+        cards: [
+          {
+            id: uid(),
+            deckId: 'deck-english',
+            front: '**Ubiquitous**',
+            back: 'Вездесущий, повсеместный.\n\n*Smartphones have become ubiquitous in modern life.*',
+            state: 'new',
+            stepIndex: 0,
+            interval: 0,
+            ease: 2.5,
+            reps: 0,
+            lapses: 0,
+            due: now - 1000
+          },
+          {
+            id: uid(),
+            deckId: 'deck-english',
+            front: '**Ephemeral**',
+            back: 'Мимолётный, недолговечный.\n\n*Fame can be ephemeral.*',
+            state: 'new',
+            stepIndex: 0,
+            interval: 0,
+            ease: 2.5,
+            reps: 0,
+            lapses: 0,
+            due: now - 1000
+          },
+          {
+            id: uid(),
+            deckId: 'deck-js',
+            front: 'В чём разница между `==` и `===`?',
+            back: '`==` выполняет **нестрогое** сравнение с приведением типов.\n`===` выполняет **строгое** сравнение без приведения типов.',
+            state: 'new',
+            stepIndex: 0,
+            interval: 0,
+            ease: 2.5,
+            reps: 0,
+            lapses: 0,
+            due: now - 1000
+          }
+        ]
+      };
+    }
+
+    function normalizeAppData(data) {
+      if (!data || typeof data !== 'object') return createSeedData();
+      const decks = Array.isArray(data.decks) ? data.decks.map(d => ({
+        ...d,
+        pinned: !!d.pinned,
+        settings: { ...DEFAULT_DECK_SETTINGS, ...(d.settings || {}) }
+      })) : [];
+      const cards = Array.isArray(data.cards) ? data.cards.map(c => ({
+        ...c,
+        state: c.state || 'new',
+        stepIndex: Number.isFinite(c.stepIndex) ? c.stepIndex : 0,
+        interval: Number.isFinite(c.interval) ? c.interval : 0,
+        ease: Number.isFinite(c.ease) ? c.ease : 2.5,
+        reps: Number.isFinite(c.reps) ? c.reps : 0,
+        lapses: Number.isFinite(c.lapses) ? c.lapses : 0,
+        due: Number.isFinite(c.due) ? c.due : Date.now() - 1000
+      })) : [];
+      return {
+        updatedAt: Number.isFinite(data.updatedAt) ? data.updatedAt : Date.now(),
+        decks,
+        cards
+      };
+    }
+
+    function loadLocalState() {
+      let hasSaved = false;
+      try {
+        const rawData = localStorage.getItem(STORAGE_KEY_DATA);
+        hasSaved = !!rawData;
+        appData = rawData ? normalizeAppData(JSON.parse(rawData)) : createSeedData();
+      } catch (e) {
+        appData = createSeedData();
+      }
+      try {
+        const rawGh = localStorage.getItem(STORAGE_KEY_GH);
+        if (rawGh) ghConfig = { ...ghConfig, ...JSON.parse(rawGh) };
+        if (typeof ghConfig.mediaPath !== 'string') ghConfig.mediaPath = 'media';
+        if (typeof ghConfig.autoUploadAudio !== 'boolean') ghConfig.autoUploadAudio = false;
+      } catch (e) {}
+      try {
+        fileSha = localStorage.getItem(STORAGE_KEY_SHA) || null;
+      } catch (e) {
+        fileSha = null;
+      }
+      if (appData.decks.length > 0 && !selectedDeckId) {
+        selectedDeckId = appData.decks[0].id;
+      }
+      if (ghConfig.token && ghConfig.owner && ghConfig.repo) {
+        setSyncStatus('synced', 'Кэш готов');
+      } else {
+        setSyncStatus('idle', 'Не настроено');
+      }
+      return hasSaved;
+    }
+
+    async function loadSharedLibrary(force = false) {
+      try {
+        const res = await fetch('./library.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!res.ok) throw new Error('Файл library.json не найден');
+        const rawShared = await res.json();
+        if (!Array.isArray(rawShared.decks) || !Array.isArray(rawShared.cards)) {
+          throw new Error('Неверный формат library.json');
+        }
+        const shared = normalizeAppData(rawShared);
+
+        if (force) {
+          const existingDeckIds = new Set(appData.decks.map(d => d.id));
+          const existingCardIds = new Set(appData.cards.map(c => c.id));
+          let addedDecks = 0;
+          let addedCards = 0;
+
+          for (const d of shared.decks) {
+            if (!existingDeckIds.has(d.id)) {
+              appData.decks.push(d);
+              addedDecks++;
+            }
+          }
+          for (const c of shared.cards) {
+            if (!existingCardIds.has(c.id)) {
+              appData.cards.push(c);
+              addedCards++;
+            }
+          }
+          if (!selectedDeckId && appData.decks.length > 0) {
+            selectedDeckId = appData.decks[0].id;
+          }
+          missingMediaCache.clear();
+          saveLocalData(false);
+          render();
+          showToast(
+            addedDecks || addedCards
+              ? `Добавлено: ${addedDecks} колод, ${addedCards} карточек`
+              : 'Библиотека уже актуальна',
+            'success'
+          );
+        } else {
+          appData = shared;
+          selectedDeckId = appData.decks[0]?.id || null;
+          saveLocalData(false);
+          render();
+        }
+      } catch (err) {
+        if (force) {
+          showToast(`Не удалось загрузить library.json: ${err.message}`, 'error');
+        }
+      }
+    }
+
+    function saveLocalData(markDirty = true) {
+      appData.updatedAt = Date.now();
+      try {
+        localStorage.setItem(STORAGE_KEY_DATA, JSON.stringify(appData));
+      } catch (err) {
+        console.warn('Не удалось сохранить в localStorage:', err);
+        showToast('Локальное хранилище переполнено', 'error');
+      }
+      if (markDirty) setSyncStatus('dirty', 'Есть несохранённые изменения');
+    }
+
+    function setSyncStatus(state, message) {
+      syncStatus = { state, message };
+      const dot = document.getElementById('sync-dot');
+      const label = document.getElementById('sync-label');
+      const banner = document.getElementById('modal-sync-banner');
+      const dotMap = {
+        idle: 'bg-zinc-400',
+        synced: 'bg-emerald-500',
+        dirty: 'bg-amber-500',
+        syncing: 'bg-indigo-500 animate-pulse',
+        error: 'bg-rose-500'
+      };
+      if (dot) dot.className = `w-2 h-2 rounded-full ${dotMap[state] || dotMap.idle}`;
+      if (label) label.textContent = message;
+      if (banner) banner.textContent = `Статус: ${message}`;
+    }
+
+    function getGitHubUrl() {
+      const owner = encodeURIComponent(ghConfig.owner.trim());
+      const repo = encodeURIComponent(ghConfig.repo.trim());
+      const path = encodeRepoPath(ghConfig.path || 'anki-data.json');
+      return `https://api.github.com/repos/${owner}/${repo}/contents/${path}`;
+    }
+
+    function validateGhConfig() {
+      if (!ghConfig.token || !ghConfig.owner || !ghConfig.repo) {
+        showToast('Заполните Token, владельца и репозиторий', 'error');
+        openSettingsModal();
+        return false;
+      }
+      return true;
+    }
+
+    async function pullFromGitHub() {
+      if (!validateGhConfig()) return;
+      setSyncStatus('syncing', 'Загрузка...');
+      try {
+        const res = await fetch(getGitHubUrl(), {
+          headers: {
+            'Authorization': `Bearer ${ghConfig.token.trim()}`,
+            'Accept': 'application/vnd.github+json'
+          },
+          cache: 'no-store'
+        });
+        if (res.status === 404) {
+          fileSha = null;
+          localStorage.removeItem(STORAGE_KEY_SHA);
+          setSyncStatus('dirty', 'Файл ещё не создан (сделайте Push)');
+          showToast('Файл не найден — нажмите Push', 'info');
+          return;
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 120)}`);
+        const json = await res.json();
+        fileSha = json.sha;
+        localStorage.setItem(STORAGE_KEY_SHA, fileSha);
+
+        let textContent = '';
+        if (json.content) {
+          textContent = base64ToUtf8(json.content);
+        } else {
+          // Для файлов > 1 МБ запрашиваем сырое содержимое
+          const rawRes = await fetch(getGitHubUrl(), {
+            headers: {
+              'Authorization': `Bearer ${ghConfig.token.trim()}`,
+              'Accept': 'application/vnd.github.raw+json'
+            },
+            cache: 'no-store'
+          });
+          if (!rawRes.ok) throw new Error(`HTTP ${rawRes.status}`);
+          textContent = await rawRes.text();
+        }
+
+        const parsed = JSON.parse(textContent);
+        if (!Array.isArray(parsed.decks) || !Array.isArray(parsed.cards)) {
+          throw new Error('Некорректный формат anki-data.json');
+        }
+        appData = normalizeAppData(parsed);
+        if (appData.decks.length > 0 && !appData.decks.some(d => d.id === selectedDeckId)) {
+          selectedDeckId = appData.decks[0].id;
+        }
+        missingMediaCache.clear();
+        saveLocalData(false);
+        setSyncStatus('synced', 'Синхронизировано');
+        showToast('Данные загружены с GitHub', 'success');
+        render();
+      } catch (err) {
+        setSyncStatus('error', `Ошибка: ${err.message}`);
+        showToast(`Ошибка Pull: ${err.message}`, 'error');
+      }
+    }
+
+    async function pushToGitHub() {
+      if (!validateGhConfig()) return;
+      setSyncStatus('syncing', 'Сохранение...');
+      try {
+        if (!fileSha) {
+          const checkRes = await fetch(getGitHubUrl(), {
+            headers: {
+              'Authorization': `Bearer ${ghConfig.token.trim()}`,
+              'Accept': 'application/vnd.github+json'
+            },
+            cache: 'no-store'
+          });
+          if (checkRes.ok) {
+            const checkJson = await checkRes.json();
+            fileSha = checkJson.sha || null;
+          }
+        }
+        const body = {
+          message: `AnkiFlow sync (${new Date().toISOString()})`,
+          content: utf8ToBase64(JSON.stringify(appData, null, 2))
+        };
+        if (fileSha) body.sha = fileSha;
+        const res = await fetch(getGitHubUrl(), {
+          method: 'PUT',
+          headers: {
+            'Authorization': `Bearer ${ghConfig.token.trim()}`,
+            'Accept': 'application/vnd.github+json',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(body)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 120)}`);
+        const resJson = await res.json();
+        fileSha = resJson.content?.sha || fileSha;
+        if (fileSha) localStorage.setItem(STORAGE_KEY_SHA, fileSha);
+        setSyncStatus('synced', 'Синхронизировано');
+        showToast('Сохранено на GitHub', 'success');
+      } catch (err) {
+        setSyncStatus('error', `Ошибка: ${err.message}`);
+        showToast(`Ошибка Push: ${err.message}`, 'error');
+      }
+    }
+
+    function openSettingsModal() {
+      document.getElementById('gh-token').value = ghConfig.token || '';
+      document.getElementById('gh-owner').value = ghConfig.owner || '';
+      document.getElementById('gh-repo').value = ghConfig.repo || '';
+      document.getElementById('gh-path').value = ghConfig.path || 'anki-data.json';
+      document.getElementById('gh-media-path').value = ghConfig.mediaPath !== undefined ? ghConfig.mediaPath : 'media';
+      document.getElementById('gh-auto-upload-audio').checked = !!ghConfig.autoUploadAudio;
+      document.getElementById('modal-sync-banner').textContent = `Статус: ${syncStatus.message}`;
+      const modal = document.getElementById('settings-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      safeCreateIcons();
+    }
+
+    function closeSettingsModal() {
+      const modal = document.getElementById('settings-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function saveGitHubConfig() {
+      ghConfig = {
+        token: document.getElementById('gh-token').value.trim(),
+        owner: document.getElementById('gh-owner').value.trim(),
+        repo: document.getElementById('gh-repo').value.trim(),
+        path: document.getElementById('gh-path').value.trim() || 'anki-data.json',
+        mediaPath: document.getElementById('gh-media-path').value.trim().replace(/^\/+|\/+$/g, '') || 'media',
+        autoUploadAudio: !!document.getElementById('gh-auto-upload-audio').checked
+      };
+      try {
+        localStorage.setItem(STORAGE_KEY_GH, JSON.stringify(ghConfig));
+      } catch (_) {}
+      // Сбрасываем кэш недоступного аудио, чтобы попробовать новые настройки
+      missingMediaCache.clear();
+      lastWorkingAudioSource = null;
+      shownMissingAudioNotice = false;
+      showToast('Настройки GitHub сохранены', 'success');
+      if (ghConfig.token && ghConfig.owner && ghConfig.repo) {
+        setSyncStatus('dirty', 'Готово к синхронизации');
+      }
+    }
+
+    /* ------------------------------------------------------------
+     * 9. ТЕМА ОФОРМЛЕНИЯ
+     * ------------------------------------------------------------ */
+    function initTheme() {
+      let saved = null;
+      try { saved = localStorage.getItem(STORAGE_KEY_THEME); } catch (_) {}
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.classList.toggle('dark', saved ? saved === 'dark' : prefersDark);
+    }
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      try { localStorage.setItem(STORAGE_KEY_THEME, isDark ? 'dark' : 'light'); } catch (_) {}
+    }
+
+    /* ------------------------------------------------------------
+     * 10. ТРЕНИРОВКА И ЗАКРЕПЛЕНИЕ КОЛОД
+     * ------------------------------------------------------------ */
+    function getDeckStats(deckId) {
+      const now = Date.now();
+      const cards = appData.cards.filter(c => c.deckId === deckId);
+      let newCount = 0;
+      let learningCount = 0;
+      let reviewCount = 0;
+      for (const c of cards) {
+        if (c.due > now) continue;
+        if (c.state === 'new') newCount++;
+        else if (c.state === 'learning' || c.state === 'relearning') learningCount++;
+        else if (c.state === 'review') reviewCount++;
+      }
+      return {
+        total: cards.length,
+        dueTotal: newCount + learningCount + reviewCount,
+        newCount,
+        learningCount,
+        reviewCount
+      };
+    }
+
+    function togglePinDeck(deckId, event) {
+      if (event) event.stopPropagation();
+      const deck = appData.decks.find(d => d.id === deckId);
+      if (!deck) return;
+      deck.pinned = !deck.pinned;
+      saveLocalData(true);
+      showToast(deck.pinned ? `«${deck.name}» закреплена` : `«${deck.name}» откреплена`, 'info');
+      render();
+    }
+
+    function startStudy(deckId, studyAhead = false) {
+      const now = Date.now();
+      const deckCards = appData.cards.filter(c => c.deckId === deckId);
+      const queue = (studyAhead ? [...deckCards] : deckCards.filter(c => c.due <= now))
+        .sort((a, b) => (a.due || 0) - (b.due || 0));
+      studyState = {
+        activeDeckId: deckId,
+        queue: queue.map(c => c.id),
+        currentCardId: queue.length > 0 ? queue[0].id : null,
+        flipped: false,
+        studyAhead,
+        reviewedCount: 0
+      };
+      currentMode = 'study';
+      render();
+      if (queue[0]?.frontAudio) {
+        playMedia(queue[0].frontAudio, null, true);
+      }
+    }
+
+    function flipCard(forceToggle = false) {
+      if (!studyState.currentCardId) return;
+      // Не переворачиваем карточку, если пользователь выделяет текст для копирования
+      if (!forceToggle) {
+        const sel = window.getSelection ? String(window.getSelection()).trim() : '';
+        if (sel.length > 0) return;
+      }
+      studyState.flipped = !studyState.flipped;
+      render();
+      if (studyState.flipped) {
+        const card = appData.cards.find(c => c.id === studyState.currentCardId);
+        if (card?.backAudio) {
+          playMedia(card.backAudio, null, true);
+        }
+      }
+    }
+
+    function answerCard(rating) {
+      const cardIdx = appData.cards.findIndex(c => c.id === studyState.currentCardId);
+      if (cardIdx === -1) return;
+      const deck = appData.decks.find(d => d.id === studyState.activeDeckId);
+      const { card: updated } = computeSM2(appData.cards[cardIdx], rating, deck?.settings, Date.now(), true);
+      appData.cards[cardIdx] = updated;
+      studyState.reviewedCount += 1;
+      saveLocalData(true);
+
+      studyState.queue.shift();
+      if ((updated.state === 'learning' || updated.state === 'relearning') && !studyState.studyAhead) {
+        if (!studyState.queue.includes(updated.id)) {
+          studyState.queue.push(updated.id);
+        }
+      }
+
+      stopActiveAudio();
+      studyState.currentCardId = studyState.queue.length > 0 ? studyState.queue[0] : null;
+      studyState.flipped = false;
+      render();
+
+      const nextCard = appData.cards.find(c => c.id === studyState.currentCardId);
+      if (nextCard?.frontAudio) {
+        playMedia(nextCard.frontAudio, null, true);
+      }
+    }
+
+    function goHome() {
+      stopActiveAudio();
+      studyState.activeDeckId = null;
+      studyState.currentCardId = null;
+      studyState.flipped = false;
+      render();
+    }
+
+    function switchMode(mode) {
+      if (mode === 'editor') stopActiveAudio();
+      currentMode = mode;
+      if (mode === 'editor') studyState.activeDeckId = null;
+      render();
+    }
+
+    /* ------------------------------------------------------------
+     * 11. РЕДАКТОР, НАСТРОЙКИ SM-2 И ИМПОРТ .JSON / .APKG
+     * ------------------------------------------------------------ */
+    function selectDeck(deckId) {
+      selectedDeckId = deckId;
+      render();
+    }
+
+    async function createDeck() {
+      const name = await showPromptDialog({
+        title: 'Новая колода',
+        message: 'Введите название новой колоды:',
+        placeholder: 'Например, Английские глаголы',
+        okText: 'Создать'
+      });
+      if (!name || !name.trim()) return;
+      const deck = { id: uid(), name: name.trim(), pinned: false, settings: { ...DEFAULT_DECK_SETTINGS } };
+      appData.decks.push(deck);
+      selectedDeckId = deck.id;
+      saveLocalData(true);
+      render();
+    }
+
+    async function renameDeck(deckId) {
+      const deck = appData.decks.find(d => d.id === deckId);
+      if (!deck) return;
+      const name = await showPromptDialog({
+        title: 'Переименовать колоду',
+        message: 'Укажите новое название:',
+        defaultValue: deck.name,
+        okText: 'Сохранить'
+      });
+      if (!name || !name.trim()) return;
+      deck.name = name.trim();
+      saveLocalData(true);
+      render();
+    }
+
+    async function deleteDeck(deckId) {
+      const deck = appData.decks.find(d => d.id === deckId);
+      if (!deck) return;
+      const confirmed = await showConfirmDialog({
+        title: 'Удалить колоду?',
+        message: `Колода «${deck.name}», все её карточки и неиспользуемая локальная озвучка будут удалены.`,
+        okText: 'Удалить',
+        danger: true
+      });
+      if (!confirmed) return;
+
+      const removedCards = appData.cards.filter(c => c.deckId === deckId);
+      const remainingCards = appData.cards.filter(c => c.deckId !== deckId);
+      const stillUsed = new Set();
+      for (const c of remainingCards) {
+        if (c.frontAudio) stillUsed.add(c.frontAudio);
+        if (c.backAudio) stillUsed.add(c.backAudio);
+      }
+      const toDelete = [];
+      for (const c of removedCards) {
+        if (c.frontAudio && !stillUsed.has(c.frontAudio)) toDelete.push(c.frontAudio);
+        if (c.backAudio && !stillUsed.has(c.backAudio)) toDelete.push(c.backAudio);
+      }
+      if (toDelete.length) await deleteMediaKeys([...new Set(toDelete)]);
+
+      appData.decks = appData.decks.filter(d => d.id !== deckId);
+      appData.cards = remainingCards;
+      selectedDeckId = appData.decks[0]?.id || null;
+      saveLocalData(true);
+      showToast('Колода удалена', 'info');
+      render();
+    }
+
+    function openDeckSettingsModal(deckId) {
+      const deck = appData.decks.find(d => d.id === deckId);
+      if (!deck) return;
+      const cfg = { ...DEFAULT_DECK_SETTINGS, ...(deck.settings || {}) };
+      const body = document.getElementById('deck-settings-body');
+      body.innerHTML = `
+        <form data-deck-id="${escapeAttr(deck.id)}" onsubmit="saveDeckSettings(event, this.dataset.deckId)" class="space-y-3 text-sm">
+          <div class="grid grid-cols-2 gap-3">
+            <label class="block">
+              <span class="text-xs text-zinc-500">Шаги обучения (мин)</span>
+              <input name="learningSteps" value="${escapeAttr((cfg.learningSteps || [1, 10]).join(', '))}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" />
+            </label>
+            <label class="block">
+              <span class="text-xs text-zinc-500">Переучивание (мин)</span>
+              <input name="relearningSteps" value="${escapeAttr((cfg.relearningSteps || [10]).join(', '))}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" />
+            </label>
+            <label class="block">
+              <span class="text-xs text-zinc-500">Выпускной интервал (дн)</span>
+              <input name="graduatingInterval" type="number" step="1" min="1" value="${cfg.graduatingInterval}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" />
+            </label>
+            <label class="block">
+              <span class="text-xs text-zinc-500">Интервал Easy (дн)</span>
+              <input name="easyInterval" type="number" step="1" min="1" value="${cfg.easyInterval}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" />
+            </label>
+            <label class="block">
+              <span class="text-xs text-zinc-500">Стартовый Ease</span>
+              <input name="startingEase" type="number" step="0.05" min="1.3" value="${cfg.startingEase}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" />
+            </label>
+            <label class="block">
+              <span class="text-xs text-zinc-500">Бонус Easy</span>
+              <input name="easyBonus" type="number" step="0.05" min="1" value="${cfg.easyBonus}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" />
+            </label>
+            <label class="block">
+              <span class="text-xs text-zinc-500">Множитель Hard</span>
+              <input name="hardMultiplier" type="number" step="0.05" min="1" value="${cfg.hardMultiplier}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" />
+            </label>
+            <label class="block">
+              <span class="text-xs text-zinc-500">Модификатор интервала</span>
+              <input name="intervalModifier" type="number" step="0.05" min="0.1" value="${cfg.intervalModifier}" class="mt-1 w-full px-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800" />
+            </label>
+          </div>
+          <div class="flex justify-end gap-2 pt-3">
+            <button type="button" onclick="closeDeckSettingsModal()" class="px-4 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800">Отмена</button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-500 text-white font-medium hover:bg-indigo-600">Сохранить</button>
+          </div>
+        </form>
+      `;
+      const modal = document.getElementById('deck-settings-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeDeckSettingsModal() {
+      const modal = document.getElementById('deck-settings-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function saveDeckSettings(e, deckId) {
+      e.preventDefault();
+      const deck = appData.decks.find(d => d.id === deckId);
+      if (!deck) return;
+      const f = e.target;
+      const parseSteps = (str, fallback) => {
+        const arr = String(str || '').split(',').map(x => parseFloat(x.trim())).filter(x => !isNaN(x) && x > 0);
+        return arr.length ? arr : fallback;
+      };
+      deck.settings = {
+        ...DEFAULT_DECK_SETTINGS,
+        learningSteps: parseSteps(f.learningSteps.value, [1, 10]),
+        relearningSteps: parseSteps(f.relearningSteps.value, [10]),
+        graduatingInterval: Math.max(1, parseInt(f.graduatingInterval.value, 10) || 1),
+        easyInterval: Math.max(1, parseInt(f.easyInterval.value, 10) || 4),
+        startingEase: Math.max(1.3, parseFloat(f.startingEase.value) || 2.5),
+        easyBonus: Math.max(1, parseFloat(f.easyBonus.value) || 1.3),
+        hardMultiplier: Math.max(1, parseFloat(f.hardMultiplier.value) || 1.2),
+        intervalModifier: Math.max(0.1, parseFloat(f.intervalModifier.value) || 1.0),
+        newIntervalAfterLapse: 0.0
+      };
+      saveLocalData(true);
+      closeDeckSettingsModal();
+      showToast('Настройки колоды обновлены', 'success');
+    }
+
+    function openCardModal(cardId = null) {
+      if (!selectedDeckId) {
+        showToast('Сначала выберите или создайте колоду', 'error');
+        return;
+      }
+      const title = document.getElementById('card-modal-title');
+      const idInput = document.getElementById('card-form-id');
+      const frontInput = document.getElementById('card-form-front');
+      const backInput = document.getElementById('card-form-back');
+      if (cardId) {
+        const card = appData.cards.find(c => c.id === cardId);
+        if (!card) return;
+        title.textContent = 'Редактировать карточку';
+        idInput.value = card.id;
+        frontInput.value = card.front;
+        backInput.value = card.back;
+      } else {
+        title.textContent = 'Новая карточка';
+        idInput.value = '';
+        frontInput.value = '';
+        backInput.value = '';
+      }
+      const modal = document.getElementById('card-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      setTimeout(() => frontInput.focus(), 60);
+    }
+
+    function closeCardModal() {
+      const modal = document.getElementById('card-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function submitCardForm(e) {
+      e.preventDefault();
+      const id = document.getElementById('card-form-id').value;
+      const front = document.getElementById('card-form-front').value.trim();
+      const back = document.getElementById('card-form-back').value.trim();
+      if (!front || !back) return;
+      if (id) {
+        const card = appData.cards.find(c => c.id === id);
+        if (card) {
+          card.front = front;
+          card.back = back;
+        }
+        showToast('Карточка обновлена', 'success');
+      } else {
+        const deck = appData.decks.find(d => d.id === selectedDeckId);
+        appData.cards.push({
+          id: uid(),
+          deckId: selectedDeckId,
+          front,
+          back,
+          state: 'new',
+          stepIndex: 0,
+          interval: 0,
+          ease: deck?.settings?.startingEase || 2.5,
+          reps: 0,
+          lapses: 0,
+          due: Date.now() - 1000
+        });
+        showToast('Карточка добавлена', 'success');
+      }
+      saveLocalData(true);
+      closeCardModal();
+      render();
+    }
+
+    async function deleteCard(cardId) {
+      const card = appData.cards.find(c => c.id === cardId);
+      if (!card) return;
+      const confirmed = await showConfirmDialog({
+        title: 'Удалить карточку?',
+        message: 'Вы действительно хотите удалить эту карточку из колоды?',
+        okText: 'Удалить',
+        danger: true
+      });
+      if (!confirmed) return;
+
+      const remaining = appData.cards.filter(c => c.id !== cardId);
+      const stillUsed = new Set();
+      for (const c of remaining) {
+        if (c.frontAudio) stillUsed.add(c.frontAudio);
+        if (c.backAudio) stillUsed.add(c.backAudio);
+      }
+      const orphanAudio = [];
+      if (card.frontAudio && !stillUsed.has(card.frontAudio)) orphanAudio.push(card.frontAudio);
+      if (card.backAudio && !stillUsed.has(card.backAudio)) orphanAudio.push(card.backAudio);
+      if (orphanAudio.length) await deleteMediaKeys([...new Set(orphanAudio)]);
+
+      appData.cards = remaining;
+      saveLocalData(true);
+      showToast('Карточка удалена', 'info');
+      render();
+    }
+
+    function exportJSON() {
+      const blob = new Blob([JSON.stringify(appData, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `anki-data-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      showToast('Бэкап экспортирован', 'success');
+    }
+
+    function triggerImportFile() {
+      document.getElementById('import-file-input').click();
+    }
+
+    function extractSoundAndCleanHtml(raw) {
+      if (!raw) return { text: '', audio: null };
+      let s = String(raw);
+      let audio = null;
+      const soundMatch = s.match(/\[sound:([^\]]+)\]/i);
+      if (soundMatch) audio = soundMatch[1].trim();
+      s = s
+        .replace(/\[sound:[^\]]+\]/gi, '')
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<\/div>/gi, '\n')
+        .replace(/<\/p>/gi, '\n')
+        .replace(/<[^>]+>/g, '');
+      const tmp = document.createElement('textarea');
+      tmp.innerHTML = s;
+      return { text: tmp.value.replace(/\n{3,}/g, '\n\n').trim(), audio };
+    }
+
+    async function handleImportFile(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      e.target.value = '';
+      if (file.name.toLowerCase().endsWith('.apkg')) {
+        await importAPKG(file);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (!Array.isArray(parsed.decks) || !Array.isArray(parsed.cards)) {
+            throw new Error('Неверный формат JSON (нужны массивы decks и cards)');
+          }
+          appData = normalizeAppData(parsed);
+          selectedDeckId = appData.decks[0]?.id || null;
+          missingMediaCache.clear();
+          saveLocalData(true);
+          showToast('JSON импортирован', 'success');
+          render();
+        } catch (err) {
+          showToast('Ошибка импорта: ' + err.message, 'error');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    async function importAPKG(file) {
+      if (typeof JSZip === 'undefined' || typeof initSqlJs === 'undefined') {
+        showToast('Библиотеки для .apkg ещё не загрузились', 'error');
+        return;
+      }
+      showToast('Распаковка .apkg и отделение аудио...', 'info');
+      let db = null;
+      try {
+        const zip = await JSZip.loadAsync(file);
+        const dbFile = zip.file('collection.anki21') || zip.file('collection.anki2');
+        if (!dbFile) {
+          throw new Error('В архиве не найдена поддерживаемая база Anki (collection.anki21 / anki2)');
+        }
+        const dbBuffer = await dbFile.async('uint8array');
+        const SQL = await initSqlJs({
+          locateFile: f => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${f}`
+        });
+        db = new SQL.Database(dbBuffer);
+
+        let deckName = file.name.replace(/\.apkg$/i, '');
+        try {
+          const colRes = db.exec('SELECT decks FROM col LIMIT 1');
+          if (colRes.length > 0 && colRes[0].values.length > 0) {
+            const names = Object.values(JSON.parse(colRes[0].values[0][0]))
+              .map(d => d?.name)
+              .filter(n => n && n.toLowerCase() !== 'default');
+            if (names.length > 0) deckName = names[0];
+          }
+        } catch (_) {}
+
+        let audioCount = 0;
+        const extractedAudioItems = [];
+        const seenAudioNames = new Set();
+        const mediaFile = zip.file('media');
+        if (mediaFile) {
+          try {
+            const mediaText = await mediaFile.async('text');
+            const mediaMap = JSON.parse(mediaText);
+            for (const [zipKey, realName] of Object.entries(mediaMap)) {
+              if (!realName || seenAudioNames.has(realName)) continue;
+              const entry = zip.file(zipKey);
+              if (entry && /\.(mp3|wav|ogg|oga|m4a|webm|opus|aac|flac)$/i.test(realName)) {
+                seenAudioNames.add(realName);
+                const rawBuf = await entry.async('arraybuffer');
+                const blob = new Blob([rawBuf], { type: guessAudioMime(realName) });
+                const savedOk = await saveMediaBlob(realName, blob);
+                audioCount++;
+                // Освобождаем устаревший object URL, если файл перезаписался
+                const oldUrl = sessionMediaUrls.get(realName);
+                if (oldUrl) {
+                  URL.revokeObjectURL(oldUrl);
+                  sessionMediaUrls.delete(realName);
+                }
+                extractedAudioItems.push({
+                  name: realName,
+                  size: blob.size || rawBuf.byteLength || 0,
+                  isMp3: /\.mp3$/i.test(realName),
+                  fallbackBlob: savedOk ? null : blob
+                });
+              }
+            }
+          } catch (mediaErr) {
+            console.warn('Не удалось разобрать карту медиафайлов .apkg:', mediaErr);
+          }
+        }
+
+        const notesRes = db.exec('SELECT flds FROM notes');
+        if (!notesRes.length || !notesRes[0].values.length) {
+          throw new Error('В колоде не найдено карточек');
+        }
+
+        const newDeckId = uid();
+        const newDeck = { id: newDeckId, name: deckName, pinned: false, settings: { ...DEFAULT_DECK_SETTINGS } };
+        const now = Date.now();
+        const importedCards = [];
+
+        for (const row of notesRes[0].values) {
+          const rawFields = String(row[0] || '').split('\x1f');
+          if (rawFields.length < 2) continue;
+          const frontParsed = extractSoundAndCleanHtml(rawFields[0]);
+          const backParts = rawFields.slice(1).map(extractSoundAndCleanHtml);
+          const backText = backParts.map(p => p.text).filter(Boolean).join('\n\n');
+          const backAudio = backParts.find(p => p.audio)?.audio || null;
+          if (!frontParsed.text && !backText) continue;
+          importedCards.push({
+            id: uid(),
+            deckId: newDeckId,
+            front: frontParsed.text || '—',
+            back: backText || '—',
+            frontAudio: frontParsed.audio || null,
+            backAudio,
+            state: 'new',
+            stepIndex: 0,
+            interval: 0,
+            ease: DEFAULT_DECK_SETTINGS.startingEase,
+            reps: 0,
+            lapses: 0,
+            due: now - 1000
+          });
+        }
+
+        if (!importedCards.length) {
+          throw new Error('Не удалось извлечь карточки');
+        }
+
+        appData.decks.push(newDeck);
+        appData.cards.push(...importedCards);
+        selectedDeckId = newDeckId;
+        missingMediaCache.clear();
+        saveLocalData(true);
+        showToast(`Импортировано: ${importedCards.length} карт.${audioCount ? ` · аудио: ${audioCount}` : ''}`, 'success');
+        render();
+
+        // Если в колоде было аудио — сразу предлагаем отделить .mp3 и выгрузить в репозиторий (или скачать ZIP)
+        if (extractedAudioItems.length > 0) {
+          openAudioUploadModal({
+            deckName,
+            items: extractedAudioItems,
+            sourceLabel: '.apkg',
+            autoStart: !!ghConfig.autoUploadAudio
+          });
+        }
+      } catch (err) {
+        console.error(err);
+        showToast('Ошибка импорта .apkg: ' + err.message, 'error');
+      } finally {
+        if (db) {
+          try { db.close(); } catch (_) {}
+        }
+      }
+    }
+
+    /* ------------------------------------------------------------
+     * 12. РЕНДЕРИНГ ИНТЕРФЕЙСА
+     * ------------------------------------------------------------ */
+    function updateModeButtons() {
+      const btnStudy = document.getElementById('mode-btn-study');
+      const btnEditor = document.getElementById('mode-btn-editor');
+      const activeCls = 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-sm';
+      const inactiveCls = 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100';
+      if (btnStudy) {
+        btnStudy.className = `px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-all ${currentMode === 'study' ? activeCls : inactiveCls}`;
+      }
+      if (btnEditor) {
+        btnEditor.className = `px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-all ${currentMode === 'editor' ? activeCls : inactiveCls}`;
+      }
+    }
+
+    function renderStudyHome(root) {
+      const sortedDecks = [...appData.decks].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+
+      const cardsHtml = sortedDecks.map(deck => {
+        const st = getDeckStats(deck.id);
+        const isPinned = !!deck.pinned;
+        return `
+          <div data-deck-id="${escapeAttr(deck.id)}" onclick="startStudy(this.dataset.deckId)"
+            class="cursor-pointer group relative bg-white dark:bg-zinc-900 border ${isPinned ? 'border-amber-400/70 dark:border-amber-500/50 ring-1 ring-amber-400/20' : 'border-zinc-200 dark:border-zinc-800 hover:border-indigo-400 dark:hover:border-indigo-500/60'} rounded-2xl p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-start gap-2 min-w-0">
+                ${isPinned ? `<i data-lucide="pin" class="w-4 h-4 text-amber-500 shrink-0 mt-1 fill-amber-500/20"></i>` : ''}
+                <h3 class="font-semibold text-base sm:text-lg leading-snug group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors truncate">${escapeAttr(deck.name)}</h3>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" data-deck-id="${escapeAttr(deck.id)}" onclick="togglePinDeck(this.dataset.deckId, event)"
+                  title="${isPinned ? 'Открепить колоду' : 'Закрепить колоду'}"
+                  class="p-2 rounded-lg transition-colors ${isPinned ? 'text-amber-500 bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25' : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'}">
+                  <i data-lucide="${isPinned ? 'pin-off' : 'pin'}" class="w-3.5 h-3.5"></i>
+                </button>
+                <span class="text-xs px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500">${st.total}</span>
+              </div>
+            </div>
+            <div class="flex items-center justify-between pt-1">
+              <div class="flex items-center gap-3 text-sm font-medium">
+                <span class="text-blue-600 dark:text-blue-400" title="Новые">${st.newCount}</span>
+                <span class="text-amber-600 dark:text-amber-400" title="Обучение / Переучивание">${st.learningCount}</span>
+                <span class="text-emerald-600 dark:text-emerald-400" title="Повтор">${st.reviewCount}</span>
+              </div>
+              <span class="text-xs font-medium text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
+                ${st.dueTotal > 0 ? 'Учить' : 'Готово'}
+                <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+              </span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      root.innerHTML = `
+        <div class="max-w-3xl mx-auto animate-fade-in space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div>
+              <h1 class="text-2xl sm:text-3xl font-bold tracking-tight">Колоды</h1>
+              <p class="text-sm text-zinc-500 dark:text-zinc-400 mt-1">Выберите колоду для интервального повторения. Закреплённые колоды всегда сверху.</p>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2 w-full sm:w-auto shrink-0">
+              <button type="button" onclick="loadSharedLibrary(true)" class="w-full sm:w-auto px-4 py-2.5 rounded-xl text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600 flex items-center justify-center gap-2 transition-colors">
+                <i data-lucide="library" class="w-4 h-4"></i>
+                <span>Обновить библиотеку</span>
+              </button>
+              <button type="button" onclick="openSettingsModal()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl text-sm font-medium border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center gap-2 transition-colors">
+                <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                <span>Синхронизировать</span>
+              </button>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            ${cardsHtml || `<div class="col-span-full text-center py-12 text-zinc-500">Колод пока нет. Перейдите в «Редактор», чтобы создать первую или импортировать .apkg.</div>`}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStudySession(root) {
+      const deck = appData.decks.find(d => d.id === studyState.activeDeckId);
+      if (!deck) {
+        goHome();
+        return;
+      }
+      const card = appData.cards.find(c => c.id === studyState.currentCardId);
+      if (!card) {
+        root.innerHTML = `
+          <div class="max-w-md mx-auto py-16 text-center animate-fade-in space-y-5">
+            <div class="w-16 h-16 mx-auto rounded-2xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <i data-lucide="check-circle-2" class="w-8 h-8"></i>
+            </div>
+            <div>
+              <h2 class="text-2xl font-bold">Всё повторено!</h2>
+              <p class="text-sm text-zinc-500 dark:text-zinc-400 mt-1">В колоде «${escapeAttr(deck.name)}» нет карточек к повторению на сегодня.</p>
+            </div>
+            <div class="flex flex-col gap-2.5 pt-2">
+              <button type="button" data-deck-id="${escapeAttr(deck.id)}" onclick="startStudy(this.dataset.deckId, true)" class="w-full py-3 rounded-xl text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600 transition-colors">Учить досрочно</button>
+              <button type="button" onclick="goHome()" class="w-full py-3 rounded-xl text-sm font-medium border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors">Назад к колодам</button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const now = Date.now();
+      const preview = [1, 2, 3, 4].map(r => formatInterval(computeSM2(card, r, deck.settings, now, false).previewMs));
+
+      const frontAudioBtn = card.frontAudio
+        ? `<button type="button" data-audio="${escapeAttr(card.frontAudio)}" onclick="playMedia(this.dataset.audio, event)"
+             class="mt-5 px-4 py-2.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 text-xs sm:text-sm font-medium inline-flex items-center gap-2 transition-colors">
+             <i data-lucide="volume-2" class="w-4 h-4"></i> Озвучка
+           </button>`
+        : '';
+
+      const backAudioBtn = card.backAudio
+        ? `<button type="button" data-audio="${escapeAttr(card.backAudio)}" onclick="playMedia(this.dataset.audio, event)"
+             class="mt-5 px-4 py-2.5 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 text-xs sm:text-sm font-medium inline-flex items-center gap-2 transition-colors">
+             <i data-lucide="volume-2" class="w-4 h-4"></i> Озвучка ответа
+           </button>`
+        : '';
+
+      // Структура карточки построена на обычном flex-потоке (без position: absolute),
+      // чтобы текст, заголовки и подсказки гарантированно не накладывались друг на друга.
+      root.innerHTML = `
+        <div class="max-w-2xl mx-auto flex flex-col study-shell justify-between gap-4 animate-fade-in">
+          <!-- Шапка сессии -->
+          <div class="flex items-center justify-between gap-2 text-sm shrink-0">
+            <button type="button" onclick="goHome()" class="flex items-center gap-1.5 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors py-1 min-w-0">
+              <i data-lucide="chevron-left" class="w-4 h-4 shrink-0"></i>
+              <span class="truncate max-w-[180px] sm:max-w-xs">${escapeAttr(deck.name)}</span>
+            </button>
+            <div class="flex items-center gap-2 text-xs font-medium text-zinc-500 shrink-0">
+              <span>Осталось: <strong class="text-zinc-900 dark:text-zinc-100">${studyState.queue.length}</strong></span>
+              ${studyState.studyAhead ? '<span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">Досрочно</span>' : ''}
+            </div>
+          </div>
+
+          <!-- 3D-карточка на CSS Grid -->
+          <div class="flex-1 flex flex-col justify-center">
+            <div onclick="if(!studyState.flipped) flipCard();" class="perspective w-full cursor-pointer select-none">
+              <div class="flip-card-inner ${studyState.flipped ? 'is-flipped' : ''}">
+                <!-- ЛИЦЕВАЯ СТОРОНА -->
+                <div class="flip-face flip-face-front card-min-h bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-5 sm:p-8 shadow-sm flex flex-col justify-between gap-6">
+                  <div class="flex items-center justify-between gap-2 shrink-0">
+                    <span class="text-[11px] uppercase tracking-wider font-semibold text-zinc-400">Вопрос</span>
+                    ${getStateBadge(card.state)}
+                  </div>
+                  <div class="flex-1 flex flex-col items-center justify-center text-center py-2">
+                    <div class="md-content text-2xl sm:text-3xl font-semibold leading-snug max-w-lg w-full">${renderMarkdown(card.front)}</div>
+                    ${frontAudioBtn}
+                  </div>
+                  <div class="text-center text-xs text-zinc-400 shrink-0">Нажмите на карточку или Пробел</div>
+                </div>
+
+                <!-- ОБРАТНАЯ СТОРОНА -->
+                <div class="flip-face flip-face-back card-min-h bg-white dark:bg-zinc-900 border border-indigo-200 dark:border-indigo-500/40 rounded-3xl p-5 sm:p-8 shadow-sm flex flex-col justify-between gap-5">
+                  <div class="flex items-center justify-between gap-2 shrink-0">
+                    <span class="text-[11px] uppercase tracking-wider font-semibold text-indigo-500">Ответ</span>
+                    ${getStateBadge(card.state)}
+                  </div>
+                  <div class="flex-1 flex flex-col items-center justify-center text-center py-2">
+                    <div class="w-full text-sm sm:text-base text-zinc-400 pb-4 mb-4 border-b border-zinc-100 dark:border-zinc-800 text-center md-content">${renderMarkdown(card.front)}</div>
+                    <div class="md-content text-lg sm:text-xl font-medium leading-relaxed text-center max-w-lg w-full mx-auto">${renderMarkdown(card.back)}</div>
+                    ${backAudioBtn}
+                  </div>
+                  <div class="flex items-center justify-center shrink-0">
+                    <button type="button" onclick="event.stopPropagation(); flipCard(true);" class="text-xs text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 inline-flex items-center gap-1 py-1 px-2 rounded-lg">
+                      <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                      <span>Показать вопрос</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Нижние кнопки оценки -->
+          <div class="pt-2 pb-1 shrink-0">
+            ${!studyState.flipped
+              ? `<button type="button" onclick="flipCard(true)" class="w-full py-4 rounded-2xl text-base font-semibold bg-indigo-500 text-white hover:bg-indigo-600 active:scale-[0.99] transition-all shadow-md shadow-indigo-500/20">Показать ответ</button>`
+              : `<div class="grid grid-cols-4 gap-2 sm:gap-3">
+                   <button type="button" onclick="answerCard(1)" class="py-3.5 px-1 rounded-2xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/20 flex flex-col items-center gap-0.5 active:scale-95 transition-all">
+                     <span class="text-xs sm:text-sm font-semibold">Снова</span>
+                     <span class="text-[11px] opacity-80">${preview[0]}</span>
+                   </button>
+                   <button type="button" onclick="answerCard(2)" class="py-3.5 px-1 rounded-2xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/20 flex flex-col items-center gap-0.5 active:scale-95 transition-all">
+                     <span class="text-xs sm:text-sm font-semibold">Трудно</span>
+                     <span class="text-[11px] opacity-80">${preview[1]}</span>
+                   </button>
+                   <button type="button" onclick="answerCard(3)" class="py-3.5 px-1 rounded-2xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 flex flex-col items-center gap-0.5 active:scale-95 transition-all">
+                     <span class="text-xs sm:text-sm font-semibold">Хорошо</span>
+                     <span class="text-[11px] opacity-80">${preview[2]}</span>
+                   </button>
+                   <button type="button" onclick="answerCard(4)" class="py-3.5 px-1 rounded-2xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 border border-sky-500/20 flex flex-col items-center gap-0.5 active:scale-95 transition-all">
+                     <span class="text-xs sm:text-sm font-semibold">Легко</span>
+                     <span class="text-[11px] opacity-80">${preview[3]}</span>
+                   </button>
+                 </div>
+                 <div class="hidden sm:block text-center text-[11px] text-zinc-400 mt-2">Горячие клавиши: 1 — Снова, 2 — Трудно, 3 — Хорошо, 4 — Легко</div>`
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    function buildEditorRowsHtml() {
+      const q = editorSearch.trim().toLowerCase();
+      const filteredCards = appData.cards.filter(c =>
+        c.deckId === selectedDeckId &&
+        (editorFilter === 'all' || c.state === editorFilter) &&
+        (!q || String(c.front || '').toLowerCase().includes(q) || String(c.back || '').toLowerCase().includes(q))
+      );
+
+      if (!filteredCards.length) {
+        return `<tr><td colspan="6" class="px-4 py-10 text-center text-sm text-zinc-400">Карточки не найдены</td></tr>`;
+      }
+
+      return filteredCards.map(c => `
+        <tr class="border-t border-zinc-100 dark:border-zinc-800/80 hover:bg-zinc-50 dark:hover:bg-zinc-800/40 transition-colors">
+          <td class="px-4 py-3 text-sm max-w-[240px] truncate">${escapeAttr(c.front)}</td>
+          <td class="px-4 py-3 text-sm text-zinc-500 dark:text-zinc-400 max-w-[260px] truncate hidden md:table-cell">${escapeAttr(c.back)}</td>
+          <td class="px-4 py-3 whitespace-nowrap">${getStateBadge(c.state)}</td>
+          <td class="px-4 py-3 text-xs text-zinc-500 whitespace-nowrap hidden sm:table-cell">${c.interval || 0} дн · ${(c.ease || 2.5).toFixed(2)}</td>
+          <td class="px-4 py-3 text-xs text-zinc-500 whitespace-nowrap hidden lg:table-cell">${formatDueShort(c.due)}</td>
+          <td class="px-4 py-3 text-right whitespace-nowrap">
+            <button type="button" data-card-id="${escapeAttr(c.id)}" onclick="openCardModal(this.dataset.cardId)" class="p-1.5 rounded-lg hover:bg-zinc-200/70 dark:hover:bg-zinc-700/70 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100" title="Редактировать"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+            <button type="button" data-card-id="${escapeAttr(c.id)}" onclick="deleteCard(this.dataset.cardId)" class="p-1.5 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900/40 text-zinc-500 hover:text-rose-600" title="Удалить"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function updateEditorTableRows() {
+      const tbody = document.getElementById('editor-cards-tbody');
+      if (!tbody) {
+        render();
+        return;
+      }
+      tbody.innerHTML = buildEditorRowsHtml();
+      safeCreateIcons();
+    }
+
+    function renderEditor(root) {
+      const selectedDeck = appData.decks.find(d => d.id === selectedDeckId);
+      const sortedDecks = [...appData.decks].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+
+      const decksListHtml = sortedDecks.map(d => {
+        const active = d.id === selectedDeckId;
+        const st = getDeckStats(d.id);
+        return `
+          <div data-deck-id="${escapeAttr(d.id)}" onclick="selectDeck(this.dataset.deckId)"
+            class="group cursor-pointer flex items-center justify-between px-3 py-2.5 rounded-xl text-sm transition-colors ${active ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300 font-medium' : 'hover:bg-zinc-100 dark:hover:bg-zinc-800/70'}">
+            <span class="truncate flex items-center gap-1.5">
+              ${d.pinned ? '<i data-lucide="pin" class="w-3 h-3 text-amber-500 shrink-0"></i>' : ''}
+              <span class="truncate">${escapeAttr(d.name)}</span>
+            </span>
+            <span class="text-xs opacity-60 shrink-0 ml-2">${st.total}</span>
+          </div>
+        `;
+      }).join('');
+
+      root.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 animate-fade-in">
+          <aside class="lg:col-span-3 space-y-3">
+            <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-3 space-y-2">
+              <div class="flex items-center justify-between px-1 pb-1">
+                <span class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Колоды</span>
+                <button type="button" onclick="createDeck()" class="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-indigo-500" title="Новая колода">
+                  <i data-lucide="plus" class="w-4 h-4"></i>
+                </button>
+              </div>
+              <div class="space-y-1">${decksListHtml || '<div class="text-xs text-zinc-400 p-2">Нет колод</div>'}</div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" onclick="exportJSON()" class="py-2.5 px-3 rounded-xl text-xs font-medium border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center gap-1.5">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i><span>Экспорт</span>
+              </button>
+              <button type="button" onclick="triggerImportFile()" title="Импорт JSON или Anki .apkg" class="py-2.5 px-3 rounded-xl text-xs font-medium border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center gap-1.5">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i><span>.json / .apkg</span>
+              </button>
+            </div>
+            <button type="button" data-deck-id="${escapeAttr(selectedDeckId || '')}" onclick="openAudioManagerForDeck(this.dataset.deckId || null)"
+              title="Отделить локальные .mp3 и выгрузить их в репозиторий GitHub"
+              class="w-full py-2.5 px-3 rounded-xl text-xs font-medium border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/70 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-500/20 flex items-center justify-center gap-1.5 transition-colors">
+              <i data-lucide="music" class="w-3.5 h-3.5"></i>
+              <span>Аудио (.mp3) → GitHub</span>
+            </button>
+          </aside>
+
+          <section class="lg:col-span-9 space-y-4">
+            ${selectedDeck ? `
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <h1 class="text-xl sm:text-2xl font-bold tracking-tight">${escapeAttr(selectedDeck.name)}</h1>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" data-deck-id="${escapeAttr(selectedDeck.id)}" onclick="startStudy(this.dataset.deckId)" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600 flex items-center gap-1.5">
+                    <i data-lucide="play" class="w-3.5 h-3.5"></i><span>Учить</span>
+                  </button>
+                  <button type="button" onclick="openCardModal()" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 hover:opacity-90 flex items-center gap-1.5">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i><span>Карточка</span>
+                  </button>
+                  <button type="button" data-deck-id="${escapeAttr(selectedDeck.id)}" onclick="openDeckSettingsModal(this.dataset.deckId)" class="p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800" title="Настройки SM-2">
+                    <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+                  </button>
+                  <button type="button" data-deck-id="${escapeAttr(selectedDeck.id)}" onclick="renameDeck(this.dataset.deckId)" class="p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800" title="Переименовать">
+                    <i data-lucide="edit-3" class="w-4 h-4"></i>
+                  </button>
+                  <button type="button" data-deck-id="${escapeAttr(selectedDeck.id)}" onclick="deleteDeck(this.dataset.deckId)" class="p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-500" title="Удалить колоду">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </div>
+              <div class="flex flex-col sm:flex-row gap-2.5">
+                <div class="relative flex-1">
+                  <i data-lucide="search" class="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                  <input type="text" value="${escapeAttr(editorSearch)}" oninput="editorSearch=this.value; updateEditorTableRows();" placeholder="Поиск по лицевой или обратной стороне..."
+                    class="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
+                </div>
+                <select onchange="editorFilter=this.value; updateEditorTableRows();" class="px-3 py-2 rounded-xl text-sm bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 focus:outline-none">
+                  <option value="all" ${editorFilter === 'all' ? 'selected' : ''}>Все статусы</option>
+                  <option value="new" ${editorFilter === 'new' ? 'selected' : ''}>Новые (new)</option>
+                  <option value="learning" ${editorFilter === 'learning' ? 'selected' : ''}>Обучение (learning)</option>
+                  <option value="review" ${editorFilter === 'review' ? 'selected' : ''}>Повтор (review)</option>
+                  <option value="relearning" ${editorFilter === 'relearning' ? 'selected' : ''}>Переучивание (relearning)</option>
+                </select>
+              </div>
+              <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm">
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left border-collapse">
+                    <thead>
+                      <tr class="text-[11px] uppercase tracking-wider text-zinc-400 bg-zinc-50 dark:bg-zinc-950/60">
+                        <th class="px-4 py-2.5 font-medium">Front</th>
+                        <th class="px-4 py-2.5 font-medium hidden md:table-cell">Back</th>
+                        <th class="px-4 py-2.5 font-medium">Статус</th>
+                        <th class="px-4 py-2.5 font-medium hidden sm:table-cell">Инт. / Ease</th>
+                        <th class="px-4 py-2.5 font-medium hidden lg:table-cell">Показ</th>
+                        <th class="px-4 py-2.5 font-medium text-right">Действия</th>
+                      </tr>
+                    </thead>
+                    <tbody id="editor-cards-tbody">${buildEditorRowsHtml()}</tbody>
+                  </table>
+                </div>
+              </div>
+            ` : `<div class="py-16 text-center text-zinc-400">Выберите или создайте колоду слева.</div>`}
+          </section>
+        </div>
+      `;
+    }
+
+    function render() {
+      updateModeButtons();
+      const root = document.getElementById('app-root');
+      if (!root) return;
+      if (currentMode === 'study') {
+        if (studyState.activeDeckId) renderStudySession(root);
+        else renderStudyHome(root);
+      } else {
+        renderEditor(root);
+      }
+      safeCreateIcons();
+    }
+
+    /* ------------------------------------------------------------
+     * 13. ГОРЯЧИЕ КЛАВИШИ И УПРАВЛЕНИЕ ОКНАМИ
+     * ------------------------------------------------------------ */
+    function isAnyModalOpen() {
+      return ['settings-modal', 'deck-settings-modal', 'card-modal', 'dialog-modal', 'audio-upload-modal'].some(id => {
+        const el = document.getElementById(id);
+        return el && !el.classList.contains('hidden');
+      });
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!document.getElementById('dialog-modal').classList.contains('hidden')) {
+          resolveDialog(null);
+        } else if (!document.getElementById('audio-upload-modal').classList.contains('hidden')) {
+          if (!audioUploadState.running) closeAudioUploadModal();
+        } else if (!document.getElementById('card-modal').classList.contains('hidden')) {
+          closeCardModal();
+        } else if (!document.getElementById('deck-settings-modal').classList.contains('hidden')) {
+          closeDeckSettingsModal();
+        } else if (!document.getElementById('settings-modal').classList.contains('hidden')) {
+          closeSettingsModal();
+        }
+        return;
+      }
+
+      // Подтверждение ввода в встроенном prompt-диалоге по нажатию Enter
+      if (e.key === 'Enter' && e.target?.id === 'dialog-input' && !document.getElementById('dialog-modal').classList.contains('hidden')) {
+        e.preventDefault();
+        confirmDialogOk();
+        return;
+      }
+
+      if (isAnyModalOpen()) return;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      if (currentMode !== 'study' || !studyState.activeDeckId || !studyState.currentCardId) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (!studyState.flipped) flipCard(true);
+      } else if (studyState.flipped && ['1', '2', '3', '4'].includes(e.key)) {
+        e.preventDefault();
+        answerCard(parseInt(e.key, 10));
+      }
+    });
+
+    /* ------------------------------------------------------------
+     * 14. ЗАПУСК ПРИЛОЖЕНИЯ
+     * ------------------------------------------------------------ */
+    function initApp() {
+      initTheme();
+      const hadLocalData = loadLocalState();
+      render();
+      if (!hadLocalData) {
+        loadSharedLibrary(false);
+      }
+    }
+
+    if (document.readyState === 'loading') {
+      window.addEventListener('DOMContentLoaded', initApp);
+    } else {
+      initApp();
+    }
+  </script>
+</body>
+</html>
